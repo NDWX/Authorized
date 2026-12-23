@@ -9,7 +9,7 @@ using Pug.Effable;
 using Xunit;
 using Xunit.Extensions.Ordering;
 
-namespace Pug.Authorized.Tests;
+namespace Pug.Authorized.Data.SqlLite.Tests;
 
 public static class TestActions
 {
@@ -17,7 +17,7 @@ public static class TestActions
 }
 
 [SuppressMessage( "ReSharper", "HeapView.DelegateAllocation" )]
-public class SqliteStoreTest : IClassFixture<StandardTestContext>
+public class SqliteStoreTest : IClassFixture<SqliteTestContext>
 {
 	private static readonly NounQualifier Object1 = new ()
 	{
@@ -32,9 +32,9 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 	private static AccessControlEntry ViewAccessControlEntry { get; set; }
 
 
-	internal StandardTestContext TestContext { get; }
+	internal SqliteTestContext TestContext { get; }
 
-	public SqliteStoreTest( StandardTestContext testContext )
+	public SqliteStoreTest( SqliteTestContext testContext )
 	{
 		ViewAccessControlEntry = new AccessControlEntry()
 		{
@@ -65,7 +65,7 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 	{
 		using AuthorizationDataSession dataSession = TestContext.DataStore.GetSession();
 
-		await dataSession.InsertAsync( StandardTestContext.Purpose,
+		await dataSession.InsertAsync( SqliteTestContext.Purpose,
 								Object1,
 								User1,
 								ViewAccessControlEntry
@@ -85,7 +85,7 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 
 		await Assert.ThrowsAnyAsync<Exception>(
 				() =>
-					dataSession.InsertAsync( StandardTestContext.Purpose,
+					dataSession.InsertAsync( SqliteTestContext.Purpose,
 											Object1,
 											User1,
 											ViewAccessControlEntry
@@ -100,13 +100,15 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 		using AuthorizationDataSession dataSession = TestContext.DataStore.GetSession();
 
 		IEnumerable<AccessControlEntry> accessControlEntries =
-			await dataSession.GetAccessControlEntriesAsync( StandardTestContext.Purpose, Object1, User1, TestActions.View );
+			await dataSession.GetAccessControlEntriesAsync( SqliteTestContext.Purpose, Object1, User1 );
 
-		Assert.NotEmpty(accessControlEntries);
+		// listing returns every action, so pick out the VIEW entry inserted by the first test
+		AccessControlEntry viewEntry =
+			Assert.Single( accessControlEntries, x => x.Definition.Action == TestActions.View );
 
-		Assert.Equal( Permissions.Allowed , accessControlEntries.First().Definition.Permissions);
+		Assert.Equal( Permissions.Allowed , viewEntry.Definition.Permissions);
 
-		Assert.Equal( TestContext.TestStartDateTime, accessControlEntries.First().Registration.Timestamp );
+		Assert.Equal( TestContext.TestStartDateTime, viewEntry.Registration.Timestamp );
 	}
 
 	[Fact]
@@ -117,7 +119,7 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 		string identifier = $"{ViewAccessControlEntry.Identifier}_1";
 
 		await dataSession.InsertAsync(
-				StandardTestContext.Purpose,
+				SqliteTestContext.Purpose,
 				Object1,
 				User1,
 				ViewAccessControlEntry with
@@ -128,25 +130,25 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 			);
 
 		IEnumerable<AccessControlEntry> entries =
-			await dataSession.GetAccessControlEntriesAsync( StandardTestContext.Purpose, Object1, User1 );
+			await dataSession.GetAccessControlEntriesAsync( SqliteTestContext.Purpose, Object1, User1 );
 
 		Assert.True( entries.Count() == 2 );
 	}
 
 	[Fact]
-	public async Task GetAccessControlEntriesWithWildcardActionShouldWorkCorrectly()
+	public async Task GetAccessControlEntryDefinitionsForActionShouldReturnOnlyThatAction()
 	{
 		using AuthorizationDataSession dataSession = TestContext.DataStore.GetSession();
 
-		IEnumerable<AccessControlEntry> entries =
-			await dataSession.GetAccessControlEntriesAsync( StandardTestContext.Purpose, Object1, User1, "UPDATE" );
+		IEnumerable<AccessControlEntryDefinition> definitions =
+			await dataSession.GetAccessControlEntryDefinitionsForActionAsync( SqliteTestContext.Purpose, Object1, User1, "UPDATE" );
 
-		Assert.True( entries.Count() == 1 && entries.First().Definition.Action == "UPDATE" );
+		Assert.True( definitions.Count() == 1 && definitions.First().Action == "UPDATE" );
 
-		entries =
-			await dataSession.GetAccessControlEntriesAsync( StandardTestContext.Purpose, Object1, User1, "VIEW" );
+		definitions =
+			await dataSession.GetAccessControlEntryDefinitionsForActionAsync( SqliteTestContext.Purpose, Object1, User1, "VIEW" );
 
-		Assert.True( entries.Count() == 1 && entries.First().Definition.Action == "VIEW" );
+		Assert.True( definitions.Count() == 1 && definitions.First().Action == "VIEW" );
 	}
 
 	[Fact]
@@ -155,12 +157,12 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 		using AuthorizationDataSession dataSession = TestContext.DataStore.GetSession();
 
 		IDictionary<Noun, IEnumerable<AccessControlEntry>> list =
-			await dataSession.GetAccessControlListsAsync( StandardTestContext.Purpose, Object1 );
+			await dataSession.GetAccessControlListsAsync( SqliteTestContext.Purpose, Object1 );
 
 		Assert.True( list.Count == 1 && list.ContainsKey( User1 ) && list[User1].Count() == 2 );
 
 		list =
-			await dataSession.GetAccessControlListsAsync( StandardTestContext.Purpose, Object1  with { Domain = "UNKNOWN"});
+			await dataSession.GetAccessControlListsAsync( SqliteTestContext.Purpose, Object1  with { Domain = "UNKNOWN"});
 
 		Assert.True( list.Count == 0 );
 	}
@@ -170,10 +172,10 @@ public class SqliteStoreTest : IClassFixture<StandardTestContext>
 	{
 		using AuthorizationDataSession dataSession = TestContext.DataStore.GetSession();
 
-		await dataSession.DeleteAccessControlEntriesAsync( StandardTestContext.Purpose, Object1, User1 );
+		await dataSession.DeleteAccessControlEntriesAsync( SqliteTestContext.Purpose, Object1, User1 );
 
 		IEnumerable<AccessControlEntry> entries =
-			await dataSession.GetAccessControlEntriesAsync( StandardTestContext.Purpose, Object1, User1 );
+			await dataSession.GetAccessControlEntriesAsync( SqliteTestContext.Purpose, Object1, User1 );
 
 		Assert.True( !entries.Any() );
 	}

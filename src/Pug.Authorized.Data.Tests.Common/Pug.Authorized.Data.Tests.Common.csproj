@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+	<!--
+	Tests that every data provider must pass, written once as abstract classes. Each provider's test project
+	derives a class from each of them and supplies its data store through a DataStoreTestContext. This is a
+	library, not a test project: its abstract classes are run only through those derived classes.
+	-->
+	<PropertyGroup>
+		<TargetFramework>net10.0</TargetFramework>
+		<IsPackable>false</IsPackable>
+		<IsTestProject>false</IsTestProject>
+	</PropertyGroup>
+
+	<ItemGroup>
+		<PackageReference Include="Pug.Application.Security" Version="3.1.0" />
+		<PackageReference Include="xunit.assert" Version="2.6.6" />
+		<PackageReference Include="xunit.extensibility.core" Version="2.6.6" />
+	</ItemGroup>
+
+	<ItemGroup>
+		<ProjectReference Include="../Pug.Authorized/Pug.Authorized.csproj" />
+	</ItemGroup>
+
+</Project>

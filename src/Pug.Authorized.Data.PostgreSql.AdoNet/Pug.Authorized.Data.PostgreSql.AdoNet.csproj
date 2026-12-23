@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>net6.0;net8.0;net10.0</TargetFrameworks>
+        <Nullable>enable</Nullable>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Title>Pug.Authorized.Data.PostgreSql.AdoNet</Title>
+        <Company>Pug Computing</Company>
+        <RepositoryType>Git</RepositoryType>
+        <RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
+        <AssemblyVersion>1.0.0.0</AssemblyVersion>
+        <FileVersion>1.0.0.0</FileVersion>
+        <PackageVersion>1.0.0</PackageVersion>
+        <PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
+        <License>Apache2.0</License>
+        <PackageTags>Pug.Authorized Authorization Framework PostgreSQL Npgsql ADO.NET DataAccess</PackageTags>
+        <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+        <PackageReleaseNotes>Initial release: PostgreSQL data provider using ADO.NET, without Dapper.</PackageReleaseNotes>
+        <RootNamespace>Pug.Authorized.Data.PostgreSql.AdoNet</RootNamespace>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../Pug.Authorized.Data.Common/Pug.Authorized.Data.Common.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Pug.Application.Data" Version="1.4.0" />
+        <PackageReference Include="Pug.Application.Security.Models" Version="3.1.0" />
+        <PackageReference Include="Npgsql" Version="9.0.5" />
+    </ItemGroup>
+
+</Project>

@@ -1,20 +1,36 @@
 ﻿using System.Data;
 using System.Data.Common;
 using System.Data.SQLite;
+using System.Transactions;
 using Pug.Application.Data;
 
 namespace Pug.Authorize.Data.SqlLite;
 
 public class AuthorizationDataStore : ApplicationData<AuthorizationDataSession>
 {
-	public AuthorizationDataStore( string location, DbProviderFactory dataProvider ) : base( location, dataProvider )
+	public AuthorizationDataStore( string location, DbProviderFactory dataProvider )
+		: base( WithoutAutomaticEnlistment( location ), dataProvider )
 	{
 	}
 
+	// System.Data.SQLite enlists a connection in the ambient transaction when it opens, beginning a deferred
+	// transaction at Read Committed and an IMMEDIATE one at Serializable, and refuses to open at Repeatable Read,
+	// the level the business logic reads at. The session enlists itself instead (see AuthorizationDataSession),
+	// choosing DEFERRED for a read and IMMEDIATE for a write, so the library's own enlistment is turned off
+	// whatever the connection string says.
+	private static string WithoutAutomaticEnlistment( string location ) =>
+		new SQLiteConnectionStringBuilder( location ) { Enlist = false }.ConnectionString;
+
+	// A session created inside a unit of work's scope enlists in that scope itself.
 	protected override AuthorizationDataSession CreateApplicationDataSession( IDbConnection databaseSession,
 																			DbProviderFactory dataAccessProvider )
 	{
-		return new AuthorizationDataSession( databaseSession );
+		AuthorizationDataSession session = new ( databaseSession );
+
+		if( Transaction.Current is not null )
+			session.EnlistInAmbientTransaction( Transaction.Current );
+
+		return session;
 	}
 
 	protected override IEnumerable<SchemaVersion> InitializeUpgradeScripts()

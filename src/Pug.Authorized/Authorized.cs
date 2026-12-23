@@ -3,11 +3,48 @@ using Pug.Application.Data;
 using Pug.Application.Security;
 using Pug.Effable;
 using Pug.Lang;
+using System.Transactions;
 
 namespace Pug.Authorized;
 
 public class Authorized : IAuthorized
 {
+	// Every call to the data store is a unit of work of its own, run in a TransactionScope by Pug.Application.Data's
+	// ExecuteAsync or PerformAsync, as Pug.Schedula's UnitsOfWork does:
+	// - Each runs in a new transaction (RequiresNew), never in one the caller already has open. Joining it
+	//   (Required) would throw whenever the caller's isolation level differs from the one requested here, as it
+	//   does for a TransactionScope created with default options, which is Serializable. The cost is that a
+	//   caller's own rollback does not undo changes made through these calls: each commits on its own.
+	// - Reads run at Repeatable Read, so every query of one read, such as a permission check widening through
+	//   scopes, sees the same snapshot. A read-only transaction never fails at that level.
+	// - Writes run at Read Committed. Under Serializable, PostgreSQL would fail one of two concurrent replacements
+	//   of the same entries with a serialization error (SQLSTATE 40001), which the caller would have to retry.
+	//   Read Committed alone does not keep the two apart either: neither sees the rows the other inserts, so the
+	//   later one would fail on the unique constraint on (scope, subject, action), or, when they replace
+	//   different actions, leave both sets of entries. Every write therefore first takes the data store's lock on
+	//   the object it changes (IAuthorizedDataStore.LockObjectAsync), so writes to one object run one after the
+	//   other and each reads what the previous one committed.
+	// - The permission check before a write runs as a read of its own, outside the write and without the lock,
+	//   so that permission checks never queue behind writes. It can therefore use entries that a write to the
+	//   same object replaces between the check and this write; that brief window is accepted.
+	// A SQLite store enlists itself and chooses its own locking from the level: a read begins DEFERRED and a write
+	// IMMEDIATE (see the SQLite provider's AuthorizationDataSession).
+	// The timeout is the one a TransactionScope gets when no options are given; a zero timeout would mean the
+	// maximum instead.
+	private const TransactionScopeOption UnitOfWorkScope = TransactionScopeOption.RequiresNew;
+
+	private static readonly TransactionOptions ReadOptions = new ()
+	{
+		IsolationLevel = IsolationLevel.RepeatableRead,
+		Timeout = TransactionManager.DefaultTimeout
+	};
+
+	private static readonly TransactionOptions WriteOptions = new ()
+	{
+		IsolationLevel = IsolationLevel.ReadCommitted,
+		Timeout = TransactionManager.DefaultTimeout
+	};
+
 	private readonly IApplicationData<IAuthorizedDataStore> _dataStoreProvider;
 	private readonly Options _options;
 	private readonly IdentifierGenerator _identifierGenerator;
@@ -34,6 +71,19 @@ public class Authorized : IAuthorized
 	: this( options, identifierGenerator, sessionUserIdentityAccessor, new UserRoleProviderAdapter( userRoleProvider ), dataStoreProvider)
 	{
 	}
+
+	// Runs a read that returns a result as a unit of work; see ReadOptions.
+	private Task<TResult> ReadAsync<TContext, TResult>( Func<IAuthorizedDataStore, TContext, Task<TResult>> read,
+														TContext context ) =>
+		_dataStoreProvider.ExecuteAsync( read, context, UnitOfWorkScope, ReadOptions );
+
+	// Runs a read that returns nothing, such as a permission check that throws when denied, as a unit of work.
+	private Task ReadAsync<TContext>( Func<IAuthorizedDataStore, TContext, Task> read, TContext context ) =>
+		_dataStoreProvider.PerformAsync( read, context, UnitOfWorkScope, ReadOptions );
+
+	// Runs a write as a unit of work; see WriteOptions.
+	private Task WriteAsync<TContext>( Func<IAuthorizedDataStore, TContext, Task> write, TContext context ) =>
+		_dataStoreProvider.PerformAsync( write, context, UnitOfWorkScope, WriteOptions );
 
 	private bool UserIsAdministrator()
 	{
@@ -69,18 +119,17 @@ public class Authorized : IAuthorized
 																IDictionary<string, IEnumerable<string>> context,
 																IAuthorizedDataStore dataStore )
 	{
-		// get object access control entries
-		IEnumerable<AccessControlEntry> accessControlEntries =
-			await dataStore.GetAccessControlEntriesAsync( purpose, @object, subject, action )
+		// get the definitions of the entries for exactly this action at exactly this scope
+		IEnumerable<AccessControlEntryDefinition> accessControlEntryDefinitions =
+			await dataStore.GetAccessControlEntryDefinitionsForActionAsync( purpose, @object, subject, action )
 							.ConfigureAwait( false );
 
-		if( !( accessControlEntries?.Any() ?? false ) )
+		if( !( accessControlEntryDefinitions?.Any() ?? false ) )
 			return Permissions.None;
 
 		Permissions permissions = Permissions.None;
 
-		foreach( AccessControlEntryDefinition accessControlEntryDefinition in
-				accessControlEntries.Select( x => x.Definition ) )
+		foreach( AccessControlEntryDefinition accessControlEntryDefinition in accessControlEntryDefinitions )
 		{
 			bool contextMatched =
 				accessControlEntryDefinition.Context.All(
@@ -193,9 +242,17 @@ public class Authorized : IAuthorized
 
 		if (!string.IsNullOrWhiteSpace(@object.Domain))
 		{
-			// check authorization for action in all domains
+			// check authorization for action in all domains: entries for every domain are stored with
+			// empty domain, type and identifier
 			permissions =
-				await GetPermissionAsync(subject, action, purpose, null, context, dataSession)
+				await GetPermissionAsync(
+						subject,
+						action,
+						purpose,
+						new NounQualifier { Domain = string.Empty, Type = string.Empty, Identifier = string.Empty },
+						context,
+						dataSession
+					)
 					.ConfigureAwait(false);
 		}
 
@@ -302,7 +359,7 @@ public class Authorized : IAuthorized
 												Dictionary<string, IEnumerable<string>> authorizationContext,
 												Noun authorizationSubject )
 	{
-		return _dataStoreProvider.PerformAsync(
+		return ReadAsync(
 			async ( dataSession, ctx ) =>
 			{
 				bool allowed = false;
@@ -375,7 +432,7 @@ public class Authorized : IAuthorized
 		IEnumerable<string> effectiveRoles = await _principalRoleProvider.GetPrincipalRolesAsync(subject.Identifier)
 																		.ConfigureAwait( false );
 
-		return await _dataStoreProvider.ExecuteAsync(
+		return await ReadAsync(
 					async ( dataSession, ctx ) =>
 					{
 						Permissions effectivePermission =
@@ -399,9 +456,11 @@ public class Authorized : IAuthorized
 	{
 		Validate( purpose, @object.ToNounQualifier(), false, false, subject );
 
+		action.Validate();
+
 		if( effectiveRoles == null ) throw new ArgumentNullException( nameof(effectiveRoles) );
 
-		return _dataStoreProvider.ExecuteAsync(
+		return ReadAsync(
 			async ( dataSession, ctx ) =>
 			{
 				Permissions effectivePermissions =
@@ -480,7 +539,7 @@ public class Authorized : IAuthorized
 
 		Noun authorizationSubject = GetCurrentSubject();
 
-		return await _dataStoreProvider.ExecuteAsync(
+		return await ReadAsync(
 					async ( dataSession, ctx ) =>
 					{
 						bool allowed = false;
@@ -559,7 +618,7 @@ public class Authorized : IAuthorized
 
 		Noun authorizationSubject = GetCurrentSubject();
 
-		return await _dataStoreProvider.ExecuteAsync(
+		return await ReadAsync(
 					async ( dataSession, ctx ) =>
 					{
 						bool allowed = false;
@@ -716,9 +775,12 @@ public class Authorized : IAuthorized
 		await CheckSetAceAuthorizationAsync( purpose, @object, authorizationContext, authorizationSubject )
 			.ConfigureAwait( false );
 
-		await _dataStoreProvider.PerformAsync(
+		await WriteAsync(
 			async ( dataSession, ctx ) =>
 			{
+				// Before reading the entries to replace; see WriteOptions.
+				await dataSession.LockObjectAsync( ctx.@object ).ConfigureAwait( false );
+
 				await SetAccessControlEntries( ctx.purpose, ctx.@object, ctx.subject, ctx.entries, dataSession,
 												ctx.@this._sessionUserIdentityAccessor.GetPrincipalIdentity(),
 												ctx.@this._identifierGenerator )
@@ -761,9 +823,12 @@ public class Authorized : IAuthorized
 		await CheckSetAceAuthorizationAsync( purpose, @object, authorizationContext, authorizationSubject )
 			.ConfigureAwait( false );
 
-		await _dataStoreProvider.PerformAsync(
+		await WriteAsync(
 			async ( dataSession, ctx ) =>
 			{
+				// One lock for every subject's list, taken before any of them is read; see WriteOptions.
+				await dataSession.LockObjectAsync( ctx.@object ).ConfigureAwait( false );
+
 				foreach( KeyValuePair<Noun, IEnumerable<AccessControlEntryDefinition>> list in
 						ctx.accessControlLists )
 				{
