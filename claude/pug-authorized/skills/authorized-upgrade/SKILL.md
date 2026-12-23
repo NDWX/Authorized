@@ -1,0 +1,58 @@
+---
+name: authorized-upgrade
+description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized or from the Authorized constructor (ManagementDomain), grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, or fails to compile against IAuthorizedDataStore.
+---
+
+# Upgrading from Pug.Authorized 1.1.0
+
+What changed in behaviour, and what a host has to do. The current behaviour is described in `authorized-concepts`.
+
+## Arguments are now validated
+
+1.1.0 checked its arguments and then ignored the result, so invalid calls went through. Now every `IAuthorized` member throws before reading or writing anything:
+
+| Now rejected | With |
+|---|---|
+| A null or whitespace purpose | `ArgumentException` (`purpose`) |
+| A scope with an identifier but no domain, or no type | `ArgumentException` |
+| A null subject, or one without a type or an identifier | `ArgumentNullException` / `ArgumentException` |
+| `Options.ManagementDomain` null, empty or whitespace | `ArgumentException` (`options`) from the `Authorized` constructor, so at first resolution from DI |
+
+**To do:** give every object a domain and a type, and set `ManagementDomain` to a real domain name. Entries a host stored in 1.1.0 at a scope with an identifier but no domain are never consulted by a check and can no longer be read or replaced through `IAuthorized`. Find and delete them in the database: `objectIdentifier <> '' and (domain = '' or objectType = '')`.
+
+## Permission resolution
+
+| | 1.1.0 | Now |
+|---|---|---|
+| Domain-wide step | Matched an entry for the action on **any** object or type in the domain, so a grant on one object answered checks on every object in that domain | Matches only entries stored for the whole domain: (domain, `""`, `""`) |
+| The type in every domain | Not checked | Checked after the domain steps: (`""`, type, `""`) |
+| Every domain | Not checked | Checked last: (`""`, `""`, `""`) |
+
+**To do:** a host that relied on one object's grant answering for its whole domain must grant at the domain scope instead. Review any entries stored with an empty domain: they now apply in every domain.
+
+## Listing entries
+
+`GetAccessControlEntriesAsync` treated a null type or identifier as "any", and returned the subject's entries on every matching object; `GetAccessControlListsAsync` returned nothing for a scope with a null field. Now both return what is stored at exactly the scope given, with null meaning `""`. **To do:** list each object's scope separately.
+
+## Transactions
+
+1.1.0 joined the caller's ambient transaction when there was one, so the caller's rollback undid permission changes; otherwise each call ran in a Serializable transaction. Now each call runs in a transaction of its own (`RequiresNew`): reads at Repeatable Read, writes at Read Committed. **To do:** don't rely on your rollback to undo a permission change; make it last, or compensate.
+
+## SQLite store
+
+- The store now forces `Enlist=false` and enlists sessions itself. A write begins `IMMEDIATE`, so writers queue; a read begins `DEFERRED`, so reads no longer wait for the write lock. In 1.1.0, every call outside a caller's transaction ran Serializable, which System.Data.SQLite begins `IMMEDIATE`, reads included.
+- 1.1.0 stored the last-update timestamp as text, which reads back as a date in year 0001. New writes store it correctly; an existing entry is corrected the next time its subject's entries at that scope are replaced.
+
+## Custom `IAuthorizedDataStore` implementations
+
+The interface changed, so a store written for 1.1.0 does not compile:
+
+- `GetAccessControlEntriesAsync(purpose, scope, subject)` lists a subject's entries for every action. Permission checks use the new `GetAccessControlEntryDefinitionsForActionAsync(purpose, scope, subject, action)`, which returns the definitions for exactly one action.
+- New `LockObjectAsync(scope)`: lock exactly that scope until the transaction ends, or do nothing if your writes already exclude each other.
+- Every member must match each scope field exactly and treat a null field as `""`. No member may treat null as a wildcard.
+
+See `authorized-host` for the full contract and the shared contract tests.
+
+## New
+
+PostgreSQL stores: `Pug.Authorized.Data.PostgreSql.AdoNet` and `Pug.Authorized.Data.PostgreSql.Dapper` (`authorized-host`).

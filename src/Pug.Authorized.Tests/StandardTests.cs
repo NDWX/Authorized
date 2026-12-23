@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -60,14 +60,14 @@ public class StandardTests : IClassFixture<StandardTestContext>
 
 		_domainObject1 = new NounQualifier
 		{
-			Domain = string.Empty,
+			Domain = "DEFAULT",
 			Type = _object1.Type,
 			Identifier = _object1.Identifier
 		};
 
 		_domainObject2 = new NounQualifier
 		{
-			Domain = string.Empty,
+			Domain = "DEFAULT",
 			Type = _object2.Type,
 			Identifier = _object2.Identifier
 		};
@@ -317,7 +317,7 @@ public class StandardTests : IClassFixture<StandardTestContext>
 						AdministrativeActions.ManagePermissions,
 						new NounQualifier
 						{
-							Domain = string.Empty,
+							Domain = "DEFAULT",
 								Type = "OBJECT",
 								Identifier = "DEFAULT"
 						},
@@ -341,7 +341,7 @@ public class StandardTests : IClassFixture<StandardTestContext>
 						AdministrativeActions.ManagePermissions,
 						new NounQualifier
 						{
-							Domain = string.Empty,
+							Domain = "DEFAULT",
 								Type = "OBJECT",
 								Identifier = "DEFAULT"
 						},

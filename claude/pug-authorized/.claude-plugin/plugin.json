@@ -1,0 +1,12 @@
+{
+  "name": "pug-authorized",
+  "description": "Skills for Pug.Authorized, the multi-tenant access control list (ACL) framework for .NET: its model (purposes, scopes, subjects, entries, context conditions), how a permission is resolved through scopes and roles, who may view and manage entries, hosting it with the SQLite or PostgreSQL data providers, calling IAuthorized, implementing a data store, and upgrading a host from 1.1.0. Versioned with the Pug.Authorized packages.",
+  "author": {
+    "name": "Andrian",
+    "email": "andrian@astraliscaelum.net"
+  },
+  "homepage": "https://github.com/NDWX/Authorized",
+  "repository": "https://github.com/NDWX/Authorized",
+  "license": "Apache-2.0+",
+  "keywords": ["pug", "authorization", "access-control", "acl", "permissions", "multi-tenant", "dotnet"]
+}

@@ -32,10 +32,18 @@ namespace Pug.Authorized.Data
 	///			<description>every object in the domain</description>
 	///		</item>
 	///		<item>
+	///			<term>Domain and Identifier empty</term>
+	///			<description>every object of the type, in every domain</description>
+	///		</item>
+	///		<item>
 	///			<term>all empty</term>
 	///			<description>every object in every domain</description>
 	///		</item>
 	/// </list>
+	/// <para>
+	/// An identifier always comes with a type and a domain: an object belongs to exactly one domain, so the
+	/// business logic rejects a scope with an identifier but no domain or no type, and never passes one here.
+	/// </para>
 	/// <para>
 	/// A null field means the same as an empty one: "any". No domain, type or object is identified by the
 	/// empty string. Every member treats a null <see cref="NounQualifier.Domain"/>,

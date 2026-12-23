@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Threading.Tasks;
 using Pug.Application.Data;
 using Xunit;
@@ -47,7 +47,7 @@ public abstract class DataStoreTestContext<TDataStore> : IAsyncLifetime
 		Authorized = new Authorized(
 				new Options
 				{
-					ManagementDomain = string.Empty,
+					ManagementDomain = "MANAGEMENT",
 					AdministratorRole = TestPrincipals.AdministratorRole,
 					AdministrativeActionGrantees = AdministrativeActionGrantees.AllowedUsers
 				},

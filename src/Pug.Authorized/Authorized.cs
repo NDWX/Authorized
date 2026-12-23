@@ -58,6 +58,12 @@ public class Authorized : IAuthorized
 	{
 		_dataStoreProvider = dataStoreProvider ?? throw new ArgumentNullException( nameof(dataStoreProvider) );
 		_options = options ?? throw new ArgumentNullException( nameof(options) );
+
+		// The management domain must name a domain: an entry stored with an empty domain applies to every
+		// domain (see GetEffectivePermissionAsync), so an empty management domain would be every domain.
+		if( string.IsNullOrWhiteSpace( _options.ManagementDomain ) )
+			throw new ArgumentException( ExceptionMessages.MANAGEMENT_DOMAIN_MUST_BE_SPECIFIED, nameof(options) );
+
 		_identifierGenerator = identifierGenerator;
 		_sessionUserIdentityAccessor = sessionUserIdentityAccessor ??
 										throw new ArgumentNullException( nameof(sessionUserIdentityAccessor) );
@@ -151,41 +157,23 @@ public class Authorized : IAuthorized
 	}
 
 	/// <summary>
-	/// Get effective <paramref name="action"/> permission granted to <paramref name="subject"/> for:
-	/// <list type="bullet">
-	///		<item>
-	///			<term>Specified <paramref name="object"/>: </term>
-	///			<description>If specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
-	///		<item>
-	///			<term>Specified <paramref name="object"/> type: </term>
-	///			<description>If no specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
-	/// </list>
-	///
+	/// Gets the permission <paramref name="subject"/> itself has for <paramref name="action"/> on
+	/// <paramref name="object"/>, without its roles.
 	/// </summary>
-	/// <param name="subject"></param>
-	/// <param name="action"></param>
-	/// <param name="object"></param>
-	/// <param name="context"></param>
-	/// <param name="purpose"></param>
-	/// <param name="dataSession"></param>
-	/// <returns>
-	/// <list type="bullet">
-	///		<listheader>
-	///			<term>Permission for</term>
-	///			<description>Condition</description>
-	///		</listheader>
-	///		<item>
-	///			<term>Specified <paramref name="object"/>: </term>
-	///			<description>If specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
-	///		<item>
-	///			<term>Specified <paramref name="object"/> type: </term>
-	///			<description>If no specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
+	/// <remarks>
+	/// Looks through these scopes in order, and the first one that has a permission for the action decides,
+	/// whether it allows or denies:
+	/// <list type="number">
+	///		<item><description>the object itself: (domain, type, identifier);</description></item>
+	///		<item><description>every object of the type in the domain: (domain, type, empty), if the object has an identifier;</description></item>
+	///		<item><description>every object in the domain: (domain, empty, empty), if the object has a type;</description></item>
+	///		<item><description>every object of the type in every domain: (empty, type, empty), if the object has a domain and a type;</description></item>
+	///		<item><description>every object in every domain: (empty, empty, empty), if the object has a domain.</description></item>
 	/// </list>
-	/// </returns>
+	/// So an entry in the object's own domain always overrides an entry for every domain. Within one scope a
+	/// denial overrides a grant (see <see cref="GetPermissionAsync"/>).
+	/// </remarks>
+	/// <returns>The permission found, or <see cref="Permissions.None"/> if no scope has one.</returns>
 	private static async Task<Permissions> GetEffectivePermissionAsync(Noun subject, string action,
 		NounQualifier @object,
 		IDictionary<string, IEnumerable<string>> context,
@@ -231,6 +219,26 @@ public class Authorized : IAuthorized
 						action,
 						purpose,
 						@object with { Type = string.Empty, Identifier = string.Empty },
+						context,
+						dataSession
+					)
+					.ConfigureAwait(false);
+
+			if (permissions != Permissions.None)
+				return permissions;
+		}
+
+		if (!string.IsNullOrWhiteSpace(@object.Domain) && !string.IsNullOrWhiteSpace(@object.Type))
+		{
+			// check authorization for every object of the type, in every domain: such entries are stored
+			// with an empty domain and identifier. There is no step for one object in every domain: an
+			// object belongs to one domain, so a scope with an identifier but no domain is rejected.
+			permissions =
+				await GetPermissionAsync(
+						subject,
+						action,
+						purpose,
+						new NounQualifier { Domain = string.Empty, Type = @object.Type, Identifier = string.Empty },
 						context,
 						dataSession
 					)
@@ -425,7 +433,7 @@ public class Authorized : IAuthorized
 
 	public async Task<Permissions> IsAuthorizedAsync( Noun subject, string action, NounQualifier @object, IDictionary<string, IEnumerable<string>> context, string purpose )
 	{
-		Validate( purpose, @object, false, false, subject );
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
 
 		action.Validate();
 
@@ -454,7 +462,7 @@ public class Authorized : IAuthorized
 												DomainObject @object,
 												IDictionary<string, IEnumerable<string>> context, string purpose )
 	{
-		Validate( purpose, @object.ToNounQualifier(), false, false, subject );
+		ThrowIfInvalid( Validate( purpose, @object.ToNounQualifier(), subject ) );
 
 		action.Validate();
 
@@ -480,12 +488,17 @@ public class Authorized : IAuthorized
 		);
 	}
 
+	// Validates a purpose and a scope. A scope's fields narrow it from left to right, so an identifier needs a
+	// type and a domain: an object belongs to exactly one domain, and two objects with the same identifier in
+	// two domains are two objects. Every other combination is valid: (domain, type, empty) is a type in the
+	// domain, (domain, empty, empty) the domain, (empty, type, empty) the type in every domain, and (empty,
+	// empty, empty) every domain. A null field means the same as an empty one.
 	private static OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> Validate(
-		string purpose, NounQualifier @object, bool objectRequired, bool objectIdentifierRequired)
+		string purpose, NounQualifier @object )
 	{
 		if( string.IsNullOrWhiteSpace( purpose ) )
 			return new PossibleErrors<ArgumentException, ArgumentNullException>(
-				new ArgumentException( "Value cannot be null or whitespace.", nameof(purpose) )
+				new ArgumentException( ExceptionMessages.VALUE_CANNOT_BE_NULL_OR_WHITESPACE, nameof(purpose) )
 			);
 
 		if( @object is null )
@@ -493,35 +506,51 @@ public class Authorized : IAuthorized
 				new ArgumentNullException( nameof(@object) )
 			);
 
-		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result =
-			@object.Validate(objectRequired, objectIdentifierRequired );
+		if( string.IsNullOrWhiteSpace( @object.Identifier ) )
+			return Unit.Value;
 
-		if( result.Is<PossibleErrors<ArgumentException, ArgumentNullException>>() )
-			return result.Second;
+		if( string.IsNullOrWhiteSpace( @object.Type ) )
+			return new PossibleErrors<ArgumentException, ArgumentNullException>(
+				new ArgumentException( ExceptionMessages.OBJECT_IDENTIFIER_REQUIRES_TYPE, nameof(@object) )
+			);
+
+		if( string.IsNullOrWhiteSpace( @object.Domain ) )
+			return new PossibleErrors<ArgumentException, ArgumentNullException>(
+				new ArgumentException( ExceptionMessages.OBJECT_IDENTIFIER_REQUIRES_DOMAIN, nameof(@object) )
+			);
 
 		return Unit.Value;
 	}
 
+	// Validates a purpose, a scope and a subject; see the overload above for the scope.
 	private static OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> Validate(
-		string purpose, NounQualifier @object, bool objectRequired, bool objectIdentifierRequired, Noun subject)
+		string purpose, NounQualifier @object, Noun subject )
 	{
-		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result =
-			Validate( purpose, @object, objectRequired, objectIdentifierRequired );
+		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result = Validate( purpose, @object );
 
 		if( !result.Is<Unit>() )
-			return result.Second;
+			return result;
 
 		if( subject is null )
 			return new PossibleErrors<ArgumentException, ArgumentNullException>(
 				new ArgumentNullException( nameof(subject) )
 			);
 
-		result = subject.Validate( nameof(subject) );
+		return subject.Validate( nameof(subject) );
+	}
 
-		if( !result.Is<Unit>() )
-			return result.Second;
+	// Throws the exception a Validate method returned, if it returned one. Every public member calls its
+	// Validate method through this, before it reads or writes anything.
+	private static void ThrowIfInvalid( OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result )
+	{
+		if( result.Is<Unit>() )
+			return;
 
-		return Unit.Value;
+		PossibleErrors<ArgumentException, ArgumentNullException> errors = result.Second;
+
+		// An ArgumentNullException is also an ArgumentException, so look at the more specific one first.
+		throw (ArgumentException)errors.Second ?? errors.First ??
+			new ArgumentException( ExceptionMessages.VALUE_CANNOT_BE_NULL_OR_WHITESPACE );
 	}
 
 	public Task<IEnumerable<AccessControlEntry>> GetAccessControlEntriesAsync(
@@ -532,7 +561,7 @@ public class Authorized : IAuthorized
 
 	public async Task<IEnumerable<AccessControlEntry>> GetAccessControlEntriesAsync( string purpose, NounQualifier @object, Noun subject )
 	{
-		Validate( purpose, @object, false, false, subject );
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
 
 		Dictionary<string, IEnumerable<string>> authorizationContext =
 			PopulateAdministratorAuthorizationContext( purpose, @object, subject );
@@ -611,7 +640,7 @@ public class Authorized : IAuthorized
 
 	public async Task<IDictionary<Noun, IEnumerable<AccessControlEntry>>> GetAccessControlListsAsync( string purpose, NounQualifier @object )
 	{
-		Validate( purpose, @object, false, false );
+		ThrowIfInvalid( Validate( purpose, @object ) );
 
 		Dictionary<string, IEnumerable<string>> authorizationContext =
 			PopulateAdministratorAuthorizationContext( purpose, @object );
@@ -758,7 +787,7 @@ public class Authorized : IAuthorized
 
 	public async Task SetAccessControlEntriesAsync( string purpose, NounQualifier @object, Noun subject, IEnumerable<AccessControlEntryDefinition> entries )
 	{
-		Validate( purpose, @object, false, false, subject);
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
 
 		// ReSharper disable once PossibleMultipleEnumeration
 		foreach( AccessControlEntryDefinition entry in entries )
@@ -801,7 +830,7 @@ public class Authorized : IAuthorized
 
 	public async Task SetAccessControlListsAsync( string purpose, NounQualifier @object, IDictionary<Noun, IEnumerable<AccessControlEntryDefinition>> accessControlLists )
 	{
-		Validate( purpose, @object, false, false );
+		ThrowIfInvalid( Validate( purpose, @object ) );
 
 		foreach( KeyValuePair<Noun,IEnumerable<AccessControlEntryDefinition>> list in accessControlLists )
 		{
