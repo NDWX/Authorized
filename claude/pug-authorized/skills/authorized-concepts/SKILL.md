@@ -60,7 +60,7 @@ Consequences:
 
 **Roles.** The role provider (`IPrincipalRoleProvider.GetPrincipalRolesAsync(subject.Identifier)`) supplies the subject's roles. Each role is resolved as a `GROUP` subject through the same five steps. In `IAuthorized.IsAuthorizedAsync`, a denial for the subject or for any role makes the answer `Denied`; otherwise the answer is `Allowed` if the subject or any role is allowed.
 
-The overload that takes `effectiveRoles`, which only the `Authorized` class has, differs in two ways. It uses the roles passed in and, except when the object is in the management domain, the role provider's roles as well. And a role's denial does not override the subject's own grant: only the subject's own denial, or a denial with no grant, gives `Denied`.
+The overload that takes `effectiveRoles`, which only the `Authorized` class has (with a `NounQualifier` or the obsolete `DomainObject`), differs only in which roles count: the roles passed in, plus, for a user, the role provider's roles, except when the object is in the management domain. For a group, only the roles passed in count. The denial rule is the same: a denial for the subject or for any role gives `Denied`, even over the subject's own grant.
 
 **The answer** of `IsAuthorizedAsync` is only ever `Allowed` or `Denied`: no entry anywhere (`None`) is reported as `Denied`.
 

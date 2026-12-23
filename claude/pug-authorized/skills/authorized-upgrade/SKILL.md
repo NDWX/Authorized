@@ -30,6 +30,13 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 
 **To do:** a host that relied on one object's grant answering for its whole domain must grant at the domain scope instead. Review any entries stored with an empty domain: they now apply in every domain.
 
+## Roles
+
+- In 1.1.0, the `effectiveRoles` overload of `IsAuthorizedAsync`, which only the `Authorized` class has, let a grant override a role's denial when the two came from different places: the subject's own grant over a role's denial, or a role passed in over a role from the role provider. It now answers `Denied` whenever the subject or any role is denied, as `IAuthorized.IsAuthorizedAsync` always did. **To do:** a host relying on a user's own grant to override a role's denial through that overload must remove the role's denial or stop giving the user that role.
+- The checks on who may view or manage entries change in one case: an administrator whose own entry allows `VIEW_ACCESS_CONTROL_ENTRIES` or `MANAGE_ACCESS_CONTROL_ENTRIES` but one of whose roles denies it was let through in 1.1.0, and is now refused. Other users were already refused in that case.
+- The `effectiveRoles` overload now has a `NounQualifier` version; the `DomainObject` version is obsolete.
+- Each check asks the role provider for the subject's roles once; 1.1.0 asked twice and evaluated the roles twice.
+
 ## Listing entries
 
 `GetAccessControlEntriesAsync` treated a null type or identifier as "any", and returned the subject's entries on every matching object; `GetAccessControlListsAsync` returned nothing for a scope with a null field. Now both return what is stored at exactly the scope given, with null meaning `""`. **To do:** list each object's scope separately.
