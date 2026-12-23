@@ -100,7 +100,11 @@ public class DependencyInjectionTests : IClassFixture<StandardTestContext>
 														.Select( endpoint => endpoint.RoutePattern.RawText )
 														.ToArray();
 
-		Assert.Equal( 5, routes.Length );
-		Assert.All( routes, route => Assert.StartsWith( "/authorizations/objects/", route ) );
+		// Five endpoints for each of the five scopes: one object, a type in a domain, a whole domain, a type in every
+		// domain, and every domain.
+		Assert.Equal( 25, routes.Length );
+		Assert.All( routes, route => Assert.StartsWith( "/authorizations/", route ) );
+		// The access control list and subject routes each serve a GET and a POST, so three paths per scope.
+		Assert.Equal( 15, routes.Distinct().Count() );
 	}
 }

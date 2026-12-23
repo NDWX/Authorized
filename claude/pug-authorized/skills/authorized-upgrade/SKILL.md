@@ -1,6 +1,6 @@
 ---
 name: authorized-upgrade
-description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized or from the Authorized constructor (ManagementDomain), grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, or throws InvalidOperationException from MapAuthorizationApis.
+description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized or from the Authorized constructor (ManagementDomain), grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, throws InvalidOperationException from MapAuthorizationApis, or calls the ACL management Web API.
 ---
 
 # Upgrading from Pug.Authorized 1.1.0
@@ -46,6 +46,14 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 ## Identifier generator
 
 `DefaultIdentifierGenerator` has a new constructor that takes the IdGen generator id. In 1.1.0 it always used generator id 0, so two processes writing to one database could create the same entry identifier, and the write that received it failed. The parameterless constructor still uses id 0. **To do:** when several processes write entries to one database, pass each process its own generator id, from 0 to 1023.
+
+## Web API (`Pug.Authorized.WebApi` 1.0.0)
+
+- New routes reach every scope, not only one object: `objects/{domain}/{objectType}`, `objects/{domain}`, `objectTypes/{objectType}` and the base path itself (`authorized-host`).
+- The access control list endpoints (`GET` and `POST .../accessControlLists`) used a dictionary keyed by subject, which System.Text.Json cannot read or write, so they always failed. They now use an array of `{ subject, entries }`.
+- `POST .../accessControlLists/subjects/{subjectType}/{subjectIdentifier}` read the subject from the query string, so a request with the subject only in the path got `400`. It now reads it from the path.
+- A refused request now gets `403` and an invalid one `400`; both got `500` before.
+- The `WebApiHandler` methods now take the `HttpRequest` and read the scope from its route values, instead of taking `domain`, `objectType` and `objectIdentifier` parameters. **To do:** only a host that calls those methods directly, rather than through `MapAuthorizationApis`, has to change.
 
 ## SQLite store
 
