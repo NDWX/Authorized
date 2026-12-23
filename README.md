@@ -94,11 +94,11 @@ builder.Services.AddAuthorized(
         ManagementDomain   = "management",       // domain reserved for admin ACEs; must not be empty
         AdministrativeActionGrantees = AdministrativeActionGrantees.Administrators
     },
-    new DefaultIdentifierGenerator()
+    new DefaultIdentifierGenerator(generatorId: 0)
 );
 ```
 
-`DefaultIdentifierGenerator` always uses IdGen generator id 0, so only one process should write entries to a database while it is in use (see issue #9).
+`DefaultIdentifierGenerator` creates entry identifiers with IdGen, which keeps identifiers unique only among generators with different generator ids. When several processes write entries to one database, give each process its own generator id, from 0 to 1023; two generators with the same id can create the same identifier, and the write that receives it fails. The parameterless constructor uses generator id 0.
 
 `AdministrativeActionGrantees` controls who may read access control entries with `GetAccessControlEntriesAsync` and `GetAccessControlListsAsync`. It does not affect writing them; see [Grant permissions](#3-grant-permissions).
 
