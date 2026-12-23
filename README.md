@@ -85,7 +85,7 @@ builder.Services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
     )
 );
 
-// Register the Authorized class
+// Register IAuthorized, and the Authorized class as the same singleton
 builder.Services.AddAuthorized(
     new Options
     {
@@ -96,9 +96,6 @@ builder.Services.AddAuthorized(
     },
     new DefaultIdentifierGenerator()
 );
-
-// AddAuthorized registers only the Authorized class, so register IAuthorized as well (see issue #7)
-builder.Services.AddSingleton<IAuthorized>(provider => provider.GetRequiredService<Authorized>());
 ```
 
 `DefaultIdentifierGenerator` always uses IdGen generator id 0, so only one process should write entries to a database while it is in use (see issue #9).
@@ -254,7 +251,7 @@ IDictionary<Noun, IEnumerable<AccessControlEntry>> acl = await authorized.GetAcc
 
 ## REST API
 
-Register the `WebApiHandler` class and map the built-in Minimal API endpoints to expose ACL management over HTTP. The `WebApiHandler` class needs `IAuthorized`, registered as shown in [Register services](#2-register-services):
+Register the `WebApiHandler` class and map the built-in Minimal API endpoints to expose ACL management over HTTP. The `WebApiHandler` class needs `IAuthorized`, so call `AddAuthorized` as shown in [Register services](#2-register-services):
 
 ```csharp
 // Program.cs
@@ -278,7 +275,7 @@ The following endpoints are registered (all require authentication):
 
 Pass `purpose` as an HTTP header on all requests.
 
-`MapAuthorizationApis` maps nothing, without an error, when the `WebApiHandler` class is not registered. The routes address only one specific object, so entries on a type, a whole domain or every domain cannot be managed over HTTP (see issue #10).
+`MapAuthorizationApis` throws an `InvalidOperationException` when the `WebApiHandler` class is not registered. The routes address only one specific object, so entries on a type, a whole domain or every domain cannot be managed over HTTP (see issue #10).
 
 ## Related
 
