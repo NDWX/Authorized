@@ -77,14 +77,14 @@ services.AddAuthorized(
 		ManagementDomain = "management",        // required: null, empty or whitespace throws ArgumentException
 		AdministrativeActionGrantees = AdministrativeActionGrantees.Administrators
 	},
-	new DefaultIdentifierGenerator() );
+	new DefaultIdentifierGenerator( generatorId: 0 ) );   // unique per writing process, see below
 ```
 
 `AddAuthorized` registers the `Authorized` class and `IAuthorized`, both resolving to one singleton. Inject `IAuthorized`, except where you need the `effectiveRoles` overload of `IsAuthorizedAsync`, which only the `Authorized` class has. Versions up to 1.1.0 registered only the `Authorized` class.
 
 `Authorized` is a singleton and is built on first resolution, so a bad `Options` throws then, not at `AddAuthorized`. A missing data store, identity accessor or role provider throws at the same point.
 
-`DefaultIdentifierGenerator` gives each new entry an IdGen identifier, always with generator id 0. Two processes writing to one database can therefore make the same identifier in the same millisecond: the write that finds it taken throws `DuplicateIdentifierException`, or the database's primary key rejects it, and nothing is stored. With several writing processes, pass your own `IdentifierGenerator` (`Pug.Authorized`, one method: `string GetNext()`) with a distinct generator id per process.
+`DefaultIdentifierGenerator` gives each new entry an IdGen identifier, which combines a timestamp, a generator id and a sequence number. Identifiers are unique only among generators with different generator ids, so **every process that writes entries to one database needs its own generator id**, from 0 to `DefaultIdentifierGenerator.MaxGenerators - 1` (1023); an id out of range throws `ArgumentOutOfRangeException`. Take it from the host's configuration or its instance number, for example. Two generators with the same id can make the same identifier in the same millisecond: the write that finds it taken throws `DuplicateIdentifierException`, or the database's primary key rejects it, and nothing is stored. The parameterless constructor uses generator id 0, which suits a single writing process. For another scheme, implement `IdentifierGenerator` (`Pug.Authorized`, one method: `string GetNext()`).
 
 ## Transactions
 

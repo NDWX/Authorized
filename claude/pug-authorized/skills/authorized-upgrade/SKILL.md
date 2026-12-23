@@ -43,6 +43,10 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 - `AddAuthorized` now registers `IAuthorized` as well as the `Authorized` class, both as one singleton. **To do:** remove a host's own `IAuthorized` registration that forwards to the `Authorized` class; it is now redundant. A registration of a different `IAuthorized` implementation made after `AddAuthorized` still wins, because the container resolves the last registration.
 - `MapAuthorizationApis` now throws `InvalidOperationException` when the `WebApiHandler` class is not registered. In 1.1.0 it mapped no routes and gave no error. **To do:** call `AddAuthorizationWebApiHandler` before building the application, or stop calling `MapAuthorizationApis`.
 
+## Identifier generator
+
+`DefaultIdentifierGenerator` has a new constructor that takes the IdGen generator id. In 1.1.0 it always used generator id 0, so two processes writing to one database could create the same entry identifier, and the write that received it failed. The parameterless constructor still uses id 0. **To do:** when several processes write entries to one database, pass each process its own generator id, from 0 to 1023.
+
 ## SQLite store
 
 - The store now forces `Enlist=false` and enlists sessions itself. A write begins `IMMEDIATE`, so writers queue; a read begins `DEFERRED`, so reads no longer wait for the write lock. In 1.1.0, every call outside a caller's transaction ran Serializable, which System.Data.SQLite begins `IMMEDIATE`, reads included.
