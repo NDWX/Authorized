@@ -1,6 +1,6 @@
 ---
 name: authorized-host
-description: Use when adding Pug.Authorized to an application or service, i.e. choosing its packages, creating the SQLite database or the PostgreSQL schema, choosing between the PostgreSQL ADO.NET and Dapper providers, registering IApplicationData<IAuthorizedDataStore> and calling AddAuthorized with Options (AdministratorRole, AdministrativeUser, ManagementDomain, AdministrativeActionGrantees) and an IdentifierGenerator, providing IPrincipalIdentityAccessor and IPrincipalRoleProvider, resolving IAuthorized, mapping the ACL management Web API (AddAuthorizationWebApiHandler, MapAuthorizationApis), connection-string and transaction requirements (Enlist, isolation, RequiresNew), or implementing a custom IAuthorizedDataStore.
+description: Use when adding Pug.Authorized to an application or service, i.e. choosing its packages, creating the SQLite database or the PostgreSQL schema, choosing between the PostgreSQL ADO.NET and Dapper providers, registering IApplicationData<IAuthorizedDataStore> and calling AddAuthorized with Options (AdministratorRole, AdministrativeUser, AdministrativeActionGrantees) and an IdentifierGenerator, providing IPrincipalIdentityAccessor and IPrincipalRoleProvider, resolving IAuthorized, mapping the ACL management Web API (AddAuthorizationWebApiHandler, MapAuthorizationApis), connection-string and transaction requirements (Enlist, isolation, RequiresNew), or implementing a custom IAuthorizedDataStore.
 ---
 
 # Hosting Pug.Authorized
@@ -65,6 +65,8 @@ services.AddSingleton<IApplicationData<IAuthorizedDataStore>>( new Authorization
 
 The host must register an `IPrincipalIdentityAccessor` (or `ISessionUserIdentityAccessor`) and an `IPrincipalRoleProvider` (or `IUserRoleProvider`). The current principal is who reads and writes entries; the role provider gives each subject's roles.
 
+**The role provider must return every role a subject belongs to, nested membership included.** If a user is in TEAM and TEAM is in DEPARTMENT, `GetPrincipalRolesAsync` for that user must return both TEAM and DEPARTMENT. Pug.Authorized checks each role returned and does not look up the roles of those roles, so a role provider that returns only TEAM makes entries for DEPARTMENT count only for DEPARTMENT's direct members, without any error. The Azure AD role provider (`Pug.Application.Security.AzureADRoleProvider`) already returns every level. If the subject of a check is a group, the role provider is asked for that group's roles, so it should answer for groups too, or return none. The `effectiveRoles` overload of `IsAuthorizedAsync` does not ask the role provider: pass it every role that should count.
+
 ```csharp
 using Pug.Authorized;
 using Pug.Authorized.DependencyInjection;
@@ -74,13 +76,14 @@ services.AddAuthorized(
 	{
 		AdministratorRole = "ADMINISTRATORS",   // members are administrators
 		AdministrativeUser = "admin",           // this user identifier is an administrator
-		ManagementDomain = "management",        // required: null, empty or whitespace throws ArgumentException
 		AdministrativeActionGrantees = AdministrativeActionGrantees.Administrators
 	},
 	new DefaultIdentifierGenerator( generatorId: 0 ) );   // unique per writing process, see below
 ```
 
 `AddAuthorized` registers the `Authorized` class and `IAuthorized`, both resolving to one singleton. Inject `IAuthorized`, except where you need the `effectiveRoles` overload of `IsAuthorizedAsync`, which only the `Authorized` class has. Versions up to 1.1.0 registered only the `Authorized` class.
+
+`Options.ManagementDomain` is obsolete and has no effect; leave it unset.
 
 `Authorized` is a singleton and is built on first resolution, so a bad `Options` throws then, not at `AddAuthorized`. A missing data store, identity accessor or role provider throws at the same point.
 

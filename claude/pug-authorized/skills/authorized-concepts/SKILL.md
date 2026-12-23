@@ -58,9 +58,9 @@ Consequences:
 
 **Within one scope**, the entries for the action whose context conditions all match decide: any matching denial gives `Denied`, otherwise the strongest matching grant. Entries whose conditions do not match are ignored, as if absent, and the search moves on to the next scope.
 
-**Roles.** The role provider (`IPrincipalRoleProvider.GetPrincipalRolesAsync(subject.Identifier)`) supplies the subject's roles. Each role is resolved as a `GROUP` subject through the same five steps. In `IAuthorized.IsAuthorizedAsync`, a denial for the subject or for any role makes the answer `Denied`; otherwise the answer is `Allowed` if the subject or any role is allowed.
+**Roles.** The role provider (`IPrincipalRoleProvider.GetPrincipalRolesAsync(subject.Identifier)`) supplies the subject's roles. Each role is resolved as a `GROUP` subject through the same five steps. Pug.Authorized asks the role provider once per check and does not look up the roles of the roles it returns, so **the role provider must return every role the subject belongs to, directly or through another role**. A role provider that returns only direct membership makes an outer role's grant or denial count for nobody but that role's direct members, without any error. The Azure AD role provider (`Pug.Application.Security.AzureADRoleProvider`) returns them all, through Microsoft Graph's transitive membership. When the subject is a group, the role provider is asked for that group's roles, so they count as well. In `IAuthorized.IsAuthorizedAsync`, a denial for the subject or for any role makes the answer `Denied`; otherwise the answer is `Allowed` if the subject or any role is allowed.
 
-The overload that takes `effectiveRoles`, which only the `Authorized` class has, differs in two ways. It uses the roles passed in and, except when the object is in the management domain, the role provider's roles as well. And a role's denial does not override the subject's own grant: only the subject's own denial, or a denial with no grant, gives `Denied`.
+The overload that takes `effectiveRoles`, which only the `Authorized` class has (with a `NounQualifier` or the obsolete `DomainObject`), differs only in which roles count: it uses the roles passed in as given and does not ask the role provider, for a user or a group, in any domain. The caller must therefore pass every role that should count, nested ones included. The denial rule is the same: a denial for the subject or for any role gives `Denied`, even over the subject's own grant.
 
 **The answer** of `IsAuthorizedAsync` is only ever `Allowed` or `Denied`: no entry anywhere (`None`) is reported as `Denied`.
 
@@ -95,7 +95,7 @@ An **administrator** is the user whose identifier equals `Options.Administrative
 
 The administrative checks pass these context keys (`AdministrativeAccessControlContextKeys`), so administrative grants can be conditional: `OBJECT.DOMAIN`, `OBJECT.TYPE`, `OBJECT.IDENTIFIER`, `PURPOSE`, and, when reading one subject's entries, `SUBJECT.TYPE` and `SUBJECT.IDENTIFIER`.
 
-**The management domain** (`Options.ManagementDomain`) names the domain of the host's own administrative objects. Pug.Authorized uses it in one place: a check on an object in that domain through the `effectiveRoles` overload uses only the roles passed in. It must name a domain: an empty one would mean every domain, so the `Authorized` constructor throws `ArgumentException` for a null, empty or whitespace one.
+**The management domain** (`Options.ManagementDomain`) is obsolete. No permission check uses it, and the `Authorized` constructor no longer requires it; it will be removed in a later version.
 
 ## Transactions
 

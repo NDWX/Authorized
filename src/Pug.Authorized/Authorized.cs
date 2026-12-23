@@ -59,11 +59,6 @@ public class Authorized : IAuthorized
 		_dataStoreProvider = dataStoreProvider ?? throw new ArgumentNullException( nameof(dataStoreProvider) );
 		_options = options ?? throw new ArgumentNullException( nameof(options) );
 
-		// The management domain must name a domain: an entry stored with an empty domain applies to every
-		// domain (see GetEffectivePermissionAsync), so an empty management domain would be every domain.
-		if( string.IsNullOrWhiteSpace( _options.ManagementDomain ) )
-			throw new ArgumentException( ExceptionMessages.MANAGEMENT_DOMAIN_MUST_BE_SPECIFIED, nameof(options) );
-
 		_identifierGenerator = identifierGenerator;
 		_sessionUserIdentityAccessor = sessionUserIdentityAccessor ??
 										throw new ArgumentNullException( nameof(sessionUserIdentityAccessor) );
@@ -268,97 +263,50 @@ public class Authorized : IAuthorized
 	}
 
 	/// <summary>
-	/// Determine accumulated effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to <paramref name="roles"/>
+	/// Resolves the permission of <paramref name="subject"/> and of each of <paramref name="roles"/> for
+	/// <paramref name="action"/> on <paramref name="object"/>, each through the scopes in the order
+	/// <see cref="GetEffectivePermissionAsync(Noun,string,NounQualifier,IDictionary{string,IEnumerable{string}},string,IAuthorizedDataStore)"/>
+	/// gives, and combines them.
 	/// </summary>
-	/// <param name="roles"></param>
-	/// <param name="action"></param>
-	/// <param name="object"></param>
-	/// <param name="context"></param>
-	/// <param name="purpose"></param>
-	/// <param name="dataStore"></param>
 	/// <returns>
-	/// Accumulated effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to <paramref name="roles"/>
+	/// <see cref="Permissions.Denied"/> if the subject or any role is denied, even when another is allowed;
+	/// otherwise <see cref="Permissions.Allowed"/> if the subject or any role is allowed; otherwise
+	/// <see cref="Permissions.None"/>.
 	/// </returns>
-	private async Task<Permissions> GetEffectivePermissionAsync( IEnumerable<string> roles, string action,
-																NounQualifier @object,
-																IDictionary<string, IEnumerable<string>> context,
-																string purpose, IAuthorizedDataStore dataStore )
-	{
-		Permissions permissions = Permissions.None;
-
-		Permissions effectivePermissions = permissions;
-
-		// check authorization for each role
-		foreach( string role in roles )
-		{
-			permissions = await GetEffectivePermissionAsync(
-							new Noun() { Identifier = role, Type = SubjectTypes.Group },
-								action,
-								@object,
-								context,
-								purpose,
-								dataStore
-							).ConfigureAwait( false );
-
-			if( permissions == Permissions.Denied )
-				return Permissions.Denied;
-
-			effectivePermissions |= permissions;
-		}
-
-		return effectivePermissions;
-	}
-
-	/// <summary>
-	/// Determine effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to either <paramref name="subject" /> or it's effective <paramref name="effectiveRoles"/>
-	/// </summary>
-	/// <param name="subject"></param>
-	/// <param name="effectiveRoles"></param>
-	/// <param name="action"></param>
-	/// <param name="object"></param>
-	/// <param name="context"></param>
-	/// <param name="purpose"></param>
-	/// <param name="dataSession"></param>
-	/// <returns>
-	/// Accumulated effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to <paramref name="effectiveRoles"/>
-	/// </returns>
-	private async Task<Permissions> GetEffectivePermissionAsync( Noun subject, IEnumerable<string> effectiveRoles,
+	/// <remarks>
+	/// The roles are evaluated as <see cref="SubjectTypes.Group"/> subjects. The callers decide which roles count:
+	/// this method does not ask the role provider.
+	/// </remarks>
+	private async Task<Permissions> GetEffectivePermissionAsync( Noun subject, IEnumerable<string> roles,
 																string action,
 																NounQualifier @object,
 																IDictionary<string, IEnumerable<string>> context,
 																string purpose, IAuthorizedDataStore dataSession )
 	{
-		// check authorization for user
-		Permissions permissions =
+		Permissions effectivePermissions =
 			await GetEffectivePermissionAsync( subject, action, @object, context, purpose, dataSession )
 				.ConfigureAwait( false );
 
-		if( permissions == Permissions.Denied )
+		// A denial decides, so there is no need to look further once one is found.
+		if( ( effectivePermissions & Permissions.Denied ) == Permissions.Denied )
 			return Permissions.Denied;
 
-		if (subject.Type == SubjectTypes.Group && !effectiveRoles.Any() )
-			return permissions;
+		foreach( string role in roles )
+		{
+			Permissions rolePermissions = await GetEffectivePermissionAsync(
+											new Noun { Identifier = role, Type = SubjectTypes.Group },
+											action,
+											@object,
+											context,
+											purpose,
+											dataSession
+										).ConfigureAwait( false );
 
-		Permissions effectivePermissions = permissions;
+			if( ( rolePermissions & Permissions.Denied ) == Permissions.Denied )
+				return Permissions.Denied;
 
-		// Evaluate effective roles authorization
-		effectivePermissions |=
-            await GetEffectivePermissionAsync(effectiveRoles, action, @object, context, purpose, dataSession)
-				.ConfigureAwait( false );
-
-		if( effectivePermissions == Permissions.Denied || subject.Type == SubjectTypes.Group ||
-			@object.Domain == _options.ManagementDomain )
-			return effectivePermissions;
-
-        IEnumerable<string> roles =
-			await _principalRoleProvider.GetPrincipalRolesAsync( subject.Identifier ).ConfigureAwait( false );
-
-		if( !roles.Any() )
-			return effectivePermissions;
-
-		effectivePermissions |=
-			await GetEffectivePermissionAsync( roles, action, @object, context, purpose, dataSession )
-				.ConfigureAwait( false );
+			effectivePermissions |= rolePermissions;
+		}
 
 		return effectivePermissions;
 	}
@@ -458,34 +406,48 @@ public class Authorized : IAuthorized
 				).ConfigureAwait( false );
 	}
 
+	[Obsolete( "Use overload with NounQualifier for @object instead" )]
 	public Task<Permissions> IsAuthorizedAsync( Noun subject, IEnumerable<string> effectiveRoles, string action,
 												DomainObject @object,
 												IDictionary<string, IEnumerable<string>> context, string purpose )
 	{
-		ThrowIfInvalid( Validate( purpose, @object.ToNounQualifier(), subject ) );
+		return IsAuthorizedAsync( subject, effectiveRoles, action, @object.ToNounQualifier(), context, purpose );
+	}
+
+	/// <summary>
+	/// Checks whether <paramref name="subject"/> is allowed <paramref name="action"/> on <paramref name="object"/>,
+	/// counting <paramref name="effectiveRoles"/> as the subject's roles.
+	/// </summary>
+	/// <remarks>
+	/// <paramref name="effectiveRoles"/> are used as given: the role provider is not asked, so a role counts only if
+	/// the caller passes it. As in
+	/// <see cref="IAuthorized.IsAuthorizedAsync(Noun,string,NounQualifier,IDictionary{string,IEnumerable{string}},string)"/>,
+	/// a denial for the subject or for any role gives <see cref="Permissions.Denied"/>.
+	/// </remarks>
+	/// <returns><see cref="Permissions.Allowed"/> or <see cref="Permissions.Denied"/>; never <see cref="Permissions.None"/>.</returns>
+	public async Task<Permissions> IsAuthorizedAsync( Noun subject, IEnumerable<string> effectiveRoles, string action,
+													NounQualifier @object,
+													IDictionary<string, IEnumerable<string>> context, string purpose )
+	{
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
 
 		action.Validate();
 
 		if( effectiveRoles == null ) throw new ArgumentNullException( nameof(effectiveRoles) );
 
-		return ReadAsync(
-			async ( dataSession, ctx ) =>
-			{
-				Permissions effectivePermissions =
-					await ctx.@this.GetEffectivePermissionAsync( ctx.subject, ctx.effectiveRoles, ctx.action,
-																ctx.@object.ToNounQualifier(), ctx.context, ctx.purpose,
-																dataSession )
-							.ConfigureAwait( false );
+		return await ReadAsync(
+					async ( dataSession, ctx ) =>
+					{
+						Permissions effectivePermissions =
+							await ctx.@this.GetEffectivePermissionAsync( ctx.subject, ctx.roles, ctx.action,
+																		ctx.@object, ctx.context, ctx.purpose,
+																		dataSession )
+									.ConfigureAwait( false );
 
-				if( effectivePermissions == Permissions.Denied )
-					return effectivePermissions;
-
-				return ( effectivePermissions & Permissions.Allowed ) == Permissions.Allowed
-							? Permissions.Allowed
-							: Permissions.Denied;
-			},
-			new { @this = this, subject, effectiveRoles, action, @object, context, purpose }
-		);
+						return effectivePermissions == Permissions.Allowed ? Permissions.Allowed : Permissions.Denied;
+					},
+					new { @this = this, subject, roles = effectiveRoles, action, @object, context, purpose }
+				).ConfigureAwait( false );
 	}
 
 	// Validates a purpose and a scope. A scope's fields narrow it from left to right, so an identifier needs a

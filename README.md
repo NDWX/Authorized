@@ -91,7 +91,6 @@ builder.Services.AddAuthorized(
     {
         AdministratorRole  = "ADMINISTRATORS",   // role name that grants admin access
         AdministrativeUser = "admin",            // user identifier that is always an admin
-        ManagementDomain   = "management",       // domain reserved for admin ACEs; must not be empty
         AdministrativeActionGrantees = AdministrativeActionGrantees.Administrators
     },
     new DefaultIdentifierGenerator(generatorId: 0)
@@ -189,7 +188,7 @@ if (result == Permissions.Allowed)
 }
 ```
 
-The framework resolves permissions for `alice` directly, then accumulates permissions from any roles/groups `alice` belongs to (via `IPrincipalRoleProvider`). An explicit `Denied` on any entry short-circuits to `Permissions.Denied`. The overload that takes `effectiveRoles`, which only the `Authorized` class has, does not yet follow this rule when the subject's own entry allows the action and a role denies it (see issue #8).
+The framework resolves permissions for `alice` directly, then accumulates permissions from any roles/groups `alice` belongs to (via `IPrincipalRoleProvider`). An explicit `Denied` on any entry short-circuits to `Permissions.Denied`. A denial for any role overrides the subject's own grant. The overload of `IsAuthorizedAsync` that takes `effectiveRoles`, which only the `Authorized` class has, follows the same rule, but it uses the roles passed in as given and does not ask the role provider.
 
 ### 5. Contextual (attribute-based) permissions
 

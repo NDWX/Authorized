@@ -34,21 +34,18 @@ public class ValidationTests : IClassFixture<StandardTestContext>
 
 	private IAuthorized Authorized => TestContext.Authorized;
 
-	[Theory]
-	[InlineData( null )]
-	[InlineData( "" )]
-	[InlineData( " " )]
-	public void EmptyManagementDomainShouldBeRejected( string managementDomain )
+	// Options.ManagementDomain is obsolete: Authorized no longer requires it, so options without one are accepted.
+	[Fact]
+	public void OptionsWithoutManagementDomainShouldBeAccepted()
 	{
-		ArgumentException exception = Assert.Throws<ArgumentException>(
-			() => new Authorized(
-				new Options { ManagementDomain = managementDomain, AdministratorRole = "ADMINISTRATORS" },
-				new DefaultIdentifierGenerator(),
-				new DummySessionUserIdentityAccessor(),
-				new DummyUserRoleProvider(),
-				TestContext.DataStore ) );
+		Authorized authorized = new (
+			new Options { AdministratorRole = "ADMINISTRATORS" },
+			new DefaultIdentifierGenerator(),
+			new DummySessionUserIdentityAccessor(),
+			new DummyUserRoleProvider(),
+			TestContext.DataStore );
 
-		Assert.Equal( "options", exception.ParamName );
+		Assert.NotNull( authorized );
 	}
 
 	public static IEnumerable<object[]> InvalidScopes() => new[]

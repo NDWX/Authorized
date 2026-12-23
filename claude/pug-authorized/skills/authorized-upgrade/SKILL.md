@@ -1,6 +1,6 @@
 ---
 name: authorized-upgrade
-description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized or from the Authorized constructor (ManagementDomain), grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, throws InvalidOperationException from MapAuthorizationApis, or calls the ACL management Web API.
+description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized, gets an obsolete warning for Options.ManagementDomain, grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, throws InvalidOperationException from MapAuthorizationApis, or calls the ACL management Web API.
 ---
 
 # Upgrading from Pug.Authorized 1.1.0
@@ -16,9 +16,8 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 | A null or whitespace purpose | `ArgumentException` (`purpose`) |
 | A scope with an identifier but no domain, or no type | `ArgumentException` |
 | A null subject, or one without a type or an identifier | `ArgumentNullException` / `ArgumentException` |
-| `Options.ManagementDomain` null, empty or whitespace | `ArgumentException` (`options`) from the `Authorized` constructor, so at first resolution from DI |
 
-**To do:** give every object a domain and a type, and set `ManagementDomain` to a real domain name. Entries a host stored in 1.1.0 at a scope with an identifier but no domain are never consulted by a check and can no longer be read or replaced through `IAuthorized`. Find and delete them in the database: `objectIdentifier <> '' and (domain = '' or objectType = '')`.
+**To do:** give every object a domain and a type. Entries a host stored in 1.1.0 at a scope with an identifier but no domain are never consulted by a check and can no longer be read or replaced through `IAuthorized`. Find and delete them in the database: `objectIdentifier <> '' and (domain = '' or objectType = '')`.
 
 ## Permission resolution
 
@@ -29,6 +28,15 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 | Every domain | Not checked | Checked last: (`""`, `""`, `""`) |
 
 **To do:** a host that relied on one object's grant answering for its whole domain must grant at the domain scope instead. Review any entries stored with an empty domain: they now apply in every domain.
+
+## Roles
+
+- In 1.1.0, the `effectiveRoles` overload of `IsAuthorizedAsync`, which only the `Authorized` class has, let a grant override a role's denial when the two came from different places: the subject's own grant over a role's denial, or a role passed in over a role from the role provider. It now answers `Denied` whenever the subject or any role is denied, as `IAuthorized.IsAuthorizedAsync` always did. **To do:** a host relying on a user's own grant to override a role's denial through that overload must remove the role's denial or stop passing that role.
+- The checks on who may view or manage entries change in one case: an administrator whose own entry allows `VIEW_ACCESS_CONTROL_ENTRIES` or `MANAGE_ACCESS_CONTROL_ENTRIES` but one of whose roles denies it was let through in 1.1.0, and is now refused. Other users were already refused in that case.
+- In 1.1.0, the `effectiveRoles` overload added the role provider's roles to the roles passed in, for a user and outside the management domain. It now uses the roles passed in as given and never asks the role provider. **To do:** a host that relied on the role provider's roles counting in that overload must pass them in itself, or call `IAuthorized.IsAuthorizedAsync` instead.
+- The `effectiveRoles` overload now has a `NounQualifier` version; the `DomainObject` version is obsolete.
+- `Options.ManagementDomain` is obsolete: the `effectiveRoles` overload was its only use. **To do:** stop setting it; it will be removed in a later version.
+- `IAuthorized.IsAuthorizedAsync` and the checks on who may view or manage entries ask the role provider for the subject's roles once; 1.1.0 asked twice and evaluated the roles twice.
 
 ## Listing entries
 
