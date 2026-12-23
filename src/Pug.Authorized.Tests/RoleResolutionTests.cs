@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using Pug.Application.Security;
@@ -10,7 +10,8 @@ namespace Pug.Authorized.Tests;
 /// <summary>
 /// How a subject's own entries and its roles' entries combine (GitHub issue #8): a denial for the subject or for any
 /// role gives Denied, in both <see cref="IAuthorized.IsAuthorizedAsync(Noun,string,NounQualifier,IDictionary{string,IEnumerable{string}},string)"/>
-/// and the <c>effectiveRoles</c> overload that only <see cref="Authorized"/> has.
+/// and the <c>effectiveRoles</c> overload that only <see cref="Authorized"/> has. The <c>effectiveRoles</c> overload
+/// counts only the roles passed in and never asks the role provider.
 /// </summary>
 /// <remarks>
 /// The subject is <see cref="DummyUserRoleProvider._user"/>, whose role provider roles are USERS and GROUP1. Each
@@ -19,7 +20,6 @@ namespace Pug.Authorized.Tests;
 public class RoleResolutionTests : IClassFixture<StandardTestContext>
 {
 	private const string Purpose = "TEST";
-	private const string ManagementDomain = "MANAGEMENT";
 	private const string ProviderRole = "GROUP1";
 
 	private static readonly Noun User = new () { Type = SubjectTypes.User, Identifier = DummyUserRoleProvider._user };
@@ -35,7 +35,6 @@ public class RoleResolutionTests : IClassFixture<StandardTestContext>
 		_authorized = new Authorized(
 			new Options
 			{
-				ManagementDomain = ManagementDomain,
 				AdministratorRole = "ADMINISTRATORS",
 				AdministrativeActionGrantees = AdministrativeActionGrantees.AllowedUsers
 			},
@@ -45,8 +44,8 @@ public class RoleResolutionTests : IClassFixture<StandardTestContext>
 			testContext.DataStore );
 	}
 
-	private static NounQualifier NewObject( string domain = null ) =>
-		new () { Domain = domain ?? $"D{Guid.NewGuid():N}", Type = "DOCUMENT", Identifier = "D1" };
+	private static NounQualifier NewObject() =>
+		new () { Domain = $"D{Guid.NewGuid():N}", Type = "DOCUMENT", Identifier = "D1" };
 
 	private static string NewRole() => $"R{Guid.NewGuid():N}";
 
@@ -70,14 +69,25 @@ public class RoleResolutionTests : IClassFixture<StandardTestContext>
 		_authorized.IsAuthorizedAsync( User, effectiveRoles, "READ", @object, NoContext, Purpose );
 
 	[Fact]
-	public async Task ProviderRoleDenialShouldOverrideTheSubjectsGrantInBothOverloads()
+	public async Task ProviderRoleDenialShouldOverrideTheSubjectsGrant()
 	{
 		NounQualifier @object = NewObject();
 		await SetAsync( @object, User, Permissions.Allowed );
 		await SetAsync( @object, Group( ProviderRole ), Permissions.Denied );
 
 		Assert.Equal( Permissions.Denied, await CheckAsync( @object ) );
-		Assert.Equal( Permissions.Denied, await CheckAsync( @object, Array.Empty<string>() ) );
+	}
+
+	[Fact]
+	public async Task EffectiveRolesOverloadShouldIgnoreTheRoleProvidersRoles()
+	{
+		NounQualifier @object = NewObject();
+		await SetAsync( @object, User, Permissions.Allowed );
+		await SetAsync( @object, Group( ProviderRole ), Permissions.Denied );
+
+		// The role provider's GROUP1 is denied, but it counts only when the caller passes it.
+		Assert.Equal( Permissions.Allowed, await CheckAsync( @object, Array.Empty<string>() ) );
+		Assert.Equal( Permissions.Denied, await CheckAsync( @object, ProviderRole ) );
 	}
 
 	[Fact]
@@ -92,14 +102,15 @@ public class RoleResolutionTests : IClassFixture<StandardTestContext>
 	}
 
 	[Fact]
-	public async Task ProviderRoleDenialShouldOverrideACallerRolesGrant()
+	public async Task OneCallerRolesDenialShouldOverrideAnotherCallerRolesGrant()
 	{
 		NounQualifier @object = NewObject();
-		string callerRole = NewRole();
-		await SetAsync( @object, Group( callerRole ), Permissions.Allowed );
-		await SetAsync( @object, Group( ProviderRole ), Permissions.Denied );
+		string allowedRole = NewRole();
+		string deniedRole = NewRole();
+		await SetAsync( @object, Group( allowedRole ), Permissions.Allowed );
+		await SetAsync( @object, Group( deniedRole ), Permissions.Denied );
 
-		Assert.Equal( Permissions.Denied, await CheckAsync( @object, callerRole ) );
+		Assert.Equal( Permissions.Denied, await CheckAsync( @object, allowedRole, deniedRole ) );
 	}
 
 	[Fact]
@@ -114,17 +125,6 @@ public class RoleResolutionTests : IClassFixture<StandardTestContext>
 	}
 
 	[Fact]
-	public async Task ProviderRolesShouldNotCountInTheManagementDomain()
-	{
-		NounQualifier @object = NewObject( ManagementDomain ) with { Identifier = $"D{Guid.NewGuid():N}" };
-		string callerRole = NewRole();
-		await SetAsync( @object, Group( callerRole ), Permissions.Allowed );
-		await SetAsync( @object, Group( ProviderRole ), Permissions.Denied );
-
-		Assert.Equal( Permissions.Allowed, await CheckAsync( @object, callerRole ) );
-	}
-
-	[Fact]
 	public async Task NounQualifierOverloadShouldResolveBroaderScopes()
 	{
 		NounQualifier @object = NewObject();
@@ -135,7 +135,7 @@ public class RoleResolutionTests : IClassFixture<StandardTestContext>
 	}
 
 	[Fact]
-	public async Task RoleProviderShouldBeAskedOnceForEachCheck()
+	public async Task RoleProviderShouldBeAskedOnceForEachCheckThatUsesIt()
 	{
 		NounQualifier @object = NewObject();
 		await SetAsync( @object, User, Permissions.Allowed );
@@ -146,7 +146,7 @@ public class RoleResolutionTests : IClassFixture<StandardTestContext>
 
 		_roleProvider.ResetCount();
 		await CheckAsync( @object, NewRole() );
-		Assert.Equal( 1, _roleProvider.RolesRequests );
+		Assert.Equal( 0, _roleProvider.RolesRequests );
 
 		_roleProvider.ResetCount();
 		await _authorized.GetAccessControlEntriesAsync( Purpose, @object, User );

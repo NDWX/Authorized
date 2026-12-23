@@ -34,7 +34,7 @@ public class DependencyInjectionTests : IClassFixture<StandardTestContext>
 		services.AddSingleton<IApplicationData<IAuthorizedDataStore>>( _testContext.DataStore );
 
 		services.AddAuthorized(
-			new Options { ManagementDomain = "MANAGEMENT", AdministratorRole = "ADMINISTRATORS" },
+			new Options { AdministratorRole = "ADMINISTRATORS" },
 			new DefaultIdentifierGenerator() );
 	}
 

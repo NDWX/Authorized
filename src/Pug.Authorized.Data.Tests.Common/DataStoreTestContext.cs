@@ -47,7 +47,6 @@ public abstract class DataStoreTestContext<TDataStore> : IAsyncLifetime
 		Authorized = new Authorized(
 				new Options
 				{
-					ManagementDomain = "MANAGEMENT",
 					AdministratorRole = TestPrincipals.AdministratorRole,
 					AdministrativeActionGrantees = AdministrativeActionGrantees.AllowedUsers
 				},

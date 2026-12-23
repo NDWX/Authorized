@@ -59,11 +59,6 @@ public class Authorized : IAuthorized
 		_dataStoreProvider = dataStoreProvider ?? throw new ArgumentNullException( nameof(dataStoreProvider) );
 		_options = options ?? throw new ArgumentNullException( nameof(options) );
 
-		// The management domain must name a domain: an entry stored with an empty domain applies to every
-		// domain (see GetEffectivePermissionAsync), so an empty management domain would be every domain.
-		if( string.IsNullOrWhiteSpace( _options.ManagementDomain ) )
-			throw new ArgumentException( ExceptionMessages.MANAGEMENT_DOMAIN_MUST_BE_SPECIFIED, nameof(options) );
-
 		_identifierGenerator = identifierGenerator;
 		_sessionUserIdentityAccessor = sessionUserIdentityAccessor ??
 										throw new ArgumentNullException( nameof(sessionUserIdentityAccessor) );
@@ -424,8 +419,8 @@ public class Authorized : IAuthorized
 	/// counting <paramref name="effectiveRoles"/> as the subject's roles.
 	/// </summary>
 	/// <remarks>
-	/// For a user, the role provider's roles count as well, except on an object in the management domain, where
-	/// only <paramref name="effectiveRoles"/> count. For a group, only <paramref name="effectiveRoles"/> count. As in
+	/// <paramref name="effectiveRoles"/> are used as given: the role provider is not asked, so a role counts only if
+	/// the caller passes it. As in
 	/// <see cref="IAuthorized.IsAuthorizedAsync(Noun,string,NounQualifier,IDictionary{string,IEnumerable{string}},string)"/>,
 	/// a denial for the subject or for any role gives <see cref="Permissions.Denied"/>.
 	/// </remarks>
@@ -440,12 +435,6 @@ public class Authorized : IAuthorized
 
 		if( effectiveRoles == null ) throw new ArgumentNullException( nameof(effectiveRoles) );
 
-		IEnumerable<string> roles = effectiveRoles;
-
-		if( subject.Type != SubjectTypes.Group && @object.Domain != _options.ManagementDomain )
-			roles = roles.Union(
-				await _principalRoleProvider.GetPrincipalRolesAsync( subject.Identifier ).ConfigureAwait( false ) );
-
 		return await ReadAsync(
 					async ( dataSession, ctx ) =>
 					{
@@ -457,7 +446,7 @@ public class Authorized : IAuthorized
 
 						return effectivePermissions == Permissions.Allowed ? Permissions.Allowed : Permissions.Denied;
 					},
-					new { @this = this, subject, roles, action, @object, context, purpose }
+					new { @this = this, subject, roles = effectiveRoles, action, @object, context, purpose }
 				).ConfigureAwait( false );
 	}
 

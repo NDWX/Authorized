@@ -45,7 +45,6 @@ public class StandardTestContext : IDisposable
 		Authorized = new Authorized(
 				new Options
 				{
-					ManagementDomain = "string.Empty",
 					AdministratorRole = "ADMINISTRATORS",
 					AdministrativeActionGrantees = AdministrativeActionGrantees.AllowedUsers
 				},
