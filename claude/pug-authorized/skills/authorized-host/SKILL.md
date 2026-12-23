@@ -47,6 +47,8 @@ services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
 
 The store always sets `Enlist=false` on the connection string and enlists each session in the ambient transaction itself, beginning a write as `IMMEDIATE` and a read as `DEFERRED`. Do not rely on System.Data.SQLite's own enlistment.
 
+`GetSchemaUpgradeScripts()` returns version 1, which creates the table as `Create` does, and version 2, which converts the text last-update timestamps a 1.1.0 database holds and changes nothing on any other database. A host with its own migration tooling can run them instead of calling `Create`; a host upgrading a 1.1.0 database runs `GetSchemaUpgradeScripts( 1 )` once (`authorized-upgrade`).
+
 ### PostgreSQL (11 or later)
 
 ```csharp

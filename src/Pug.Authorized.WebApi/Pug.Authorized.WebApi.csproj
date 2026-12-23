@@ -9,14 +9,14 @@
         <Company>Pug Computing</Company>
         <RepositoryType>Git</RepositoryType>
         <RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
-        <AssemblyVersion>1.0.0.0</AssemblyVersion>
-        <FileVersion>1.0.0.0</FileVersion>
-        <PackageVersion>1.0.0</PackageVersion>
+        <AssemblyVersion>2.0.0.0</AssemblyVersion>
+        <FileVersion>2.0.0.0</FileVersion>
+        <PackageVersion>2.0.0</PackageVersion>
         <PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
         <License>Apache2.0</License>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
         <PackageTags>Pug.Authorized Authorization REST API .NET</PackageTags>
-        <PackageReleaseNotes>Upgraded Pug.Authorized to v1.0.0</PackageReleaseNotes>
+        <PackageReleaseNotes>Breaking: routes now reach every scope (objects/{domain}/{objectType}, objects/{domain}, objectTypes/{objectType} and the base path), access control lists are sent as an array of { subject, entries }, and the WebApiHandler methods take the HttpRequest. A refused request gets 403 and an invalid one 400. MapAuthorizationApis throws InvalidOperationException when WebApiHandler is not registered.</PackageReleaseNotes>
     </PropertyGroup>
 
     <ItemGroup>

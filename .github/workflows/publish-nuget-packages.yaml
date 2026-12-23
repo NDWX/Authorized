@@ -6,11 +6,14 @@ on:
 
 env:
   BuildConfiguration: release
+  Solution: Pug.Authorized.sln
   ModelsProject: src/Pug.Authorized.Models/Pug.Authorized.Models.csproj
   CommonProject: src/Pug.Authorized.Common/Pug.Authorized.Common.csproj
   MainProject: src/Pug.Authorized/Pug.Authorized.csproj
   DataCommonProject: src/Pug.Authorized.Data.Common/Pug.Authorized.Data.Common.csproj
   SqlLiteDataProject: src/Pug.Authorized.Data.SqlLite/Pug.Authorized.Data.SqlLite.csproj
+  PostgreSqlAdoNetDataProject: src/Pug.Authorized.Data.PostgreSql.AdoNet/Pug.Authorized.Data.PostgreSql.AdoNet.csproj
+  PostgreSqlDapperDataProject: src/Pug.Authorized.Data.PostgreSql.Dapper/Pug.Authorized.Data.PostgreSql.Dapper.csproj
   DependencyInjectionProject: src/Pug.Authorized.DependencyInjection/Pug.Authorized.DependencyInjection.csproj
   WebApiProject: src/Pug.Authorized.WebApi/Pug.Authorized.WebApi.csproj
   PackagesBaseFolder: packages
@@ -28,7 +31,7 @@ jobs:
       # Authenticates packages to push to GPR
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8' # SDK Version to use.
+          dotnet-version: '10.0.*' # SDK Version to use; every packable project also targets net10.0.
           source-url: https://nuget.pkg.github.com/Authorized/index.json
         env:
           NUGET_AUTH_TOKEN: ${{secrets.GITHUB_TOKEN}}
@@ -36,13 +39,14 @@ jobs:
       - name: Restore NuGet packages
         run: dotnet restore ${{env.Solution}}
 
-      - name: Build Main project
-        run: dotnet build --nologo --no-restore --configuration ${{env.BuildConfiguration}} ${{env.MainProject}}
+      # Builds every project, and runs every test project before anything is published: the business-logic tests
+      # and one project per data provider. The PostgreSQL providers' tests start a PostgreSQL container, which needs
+      # the runner's Docker.
+      - name: Build solution
+        run: dotnet build --nologo --no-restore --configuration ${{env.BuildConfiguration}} ${{env.Solution}}
 
       - name: Run tests
-        run: |
-          dotnet build --nologo --no-restore src/Pug.Authorized.Tests/Pug.Authorized.Tests.csproj
-          dotnet test --nologo src/Pug.Authorized.Tests/Pug.Authorized.Tests.csproj --no-build --no-restore --verbosity normal -p:CollectCoverage=true -p:CoverletOutputFormat=opencover
+        run: dotnet test --nologo ${{env.Solution}} --no-build --no-restore --configuration ${{env.BuildConfiguration}} --verbosity normal
 
       - name: Create packages base folder
         run: mkdir packages
@@ -78,6 +82,24 @@ jobs:
         run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.SqlLiteDataProject}}
 
       - name: Publish Sqlite  NuGet package to NuGet.org
+        run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Clear packages folder
+        run: rm packages/*.nupkg
+
+      - name: Pack PostgreSql ADO.NET project
+        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.PostgreSqlAdoNetDataProject}}
+
+      - name: Publish PostgreSql ADO.NET NuGet package to NuGet.org
+        run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Clear packages folder
+        run: rm packages/*.nupkg
+
+      - name: Pack PostgreSql Dapper project
+        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.PostgreSqlDapperDataProject}}
+
+      - name: Publish PostgreSql Dapper NuGet package to NuGet.org
         run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Clear packages folder

@@ -7,18 +7,18 @@
         <Company>Pug Computing</Company>
         <RepositoryType>Git</RepositoryType>
         <RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
-        <AssemblyVersion>1.1.0.0</AssemblyVersion>
-        <FileVersion>1.1.0.0</FileVersion>
-        <PackageVersion>1.1.0</PackageVersion>
+        <AssemblyVersion>2.0.0.0</AssemblyVersion>
+        <FileVersion>2.0.0.0</FileVersion>
+        <PackageVersion>2.0.0</PackageVersion>
         <PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
         <License>Apache2.0</License>
         <PackageTags>Pug.Authorized Authorization Framework Common DataAccess Library</PackageTags>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
-        <PackageReleaseNotes>Upgraded Pug.Authorized.Models to v1.0.0</PackageReleaseNotes>
+        <PackageReleaseNotes>Breaking: IAuthorizedDataStore changed. GetAccessControlEntriesAsync(purpose, scope, subject) lists a subject's entries for every action, the new GetAccessControlEntryDefinitionsForActionAsync returns the definitions for exactly one action, and the new LockObjectAsync locks an object's entries until the transaction ends. Every member must treat a null scope field as an empty string, never as a wildcard. Upgraded Pug.Application.Data.Common to v1.1.1.</PackageReleaseNotes>
     </PropertyGroup>
 
     <ItemGroup>
-        <PackageReference Include="Pug.Application.Data.Common" Version="1.1.0" />
+        <PackageReference Include="Pug.Application.Data.Common" Version="1.1.1" />
         <PackageReference Include="Pug.Application.Security.Models" Version="3.1.0" />
         <PackageReference Include="SonarAnalyzer.CSharp" Version="9.19.0.84025">
             <PrivateAssets>all</PrivateAssets>

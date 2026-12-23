@@ -8,14 +8,14 @@
         <Company>Pug Computing</Company>
         <RepositoryType>Git</RepositoryType>
         <RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
-        <AssemblyVersion>1.1.0.0</AssemblyVersion>
-        <FileVersion>1.1.0.0</FileVersion>
-        <PackageVersion>1.1.0</PackageVersion>
+        <AssemblyVersion>2.0.0.0</AssemblyVersion>
+        <FileVersion>2.0.0.0</FileVersion>
+        <PackageVersion>2.0.0</PackageVersion>
         <PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
         <License>Apache2.0</License>
         <PackageTags>Pug.Authorized Authorization Framework SqlLite SQLite DataAccess</PackageTags>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
-        <PackageReleaseNotes>Upgraded Pug.Authorized.Common to v1.1.0.</PackageReleaseNotes>
+        <PackageReleaseNotes>Implements the 2.0.0 IAuthorizedDataStore interface. Writes begin IMMEDIATE and reads DEFERRED, and the store enlists its sessions itself, forcing Enlist=false. Last-update timestamps are now stored as numbers; schema version 2 converts the text that 1.1.0 wrote. Upgraded Pug.Application.Data to v1.4.1, whose package declares the Pug.Application.Data.Models version its assembly needs; with v1.4.0 a host failed to load Pug.Application.Data.Models 1.1.0.</PackageReleaseNotes>
         <RootNamespace>Pug.Authorize.Data.SqlLite</RootNamespace>
     </PropertyGroup>
 
@@ -24,7 +24,7 @@
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Pug.Application.Data" Version="1.4.0" />
+        <PackageReference Include="Pug.Application.Data" Version="1.4.1" />
       <PackageReference Include="Dapper.StrongName" Version="2.1.28" />
       <PackageReference Include="Pug.Application.Security.Models" Version="3.1.0" />
       <PackageReference Include="System.Data.SQLite.Core" Version="1.0.118" />

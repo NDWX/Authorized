@@ -50,11 +50,14 @@ Context conditions on individual entries enable attribute-based checks (e.g. "on
 
 | Package | Purpose |
 |---------|---------|
+| `Pug.Authorized.Models` | Data types shared by every package: nouns, scopes, access control entries and permissions |
 | `Pug.Authorized.Common` | Core abstractions: `IAuthorized` interface and exception types |
 | `Pug.Authorized` | Framework implementation (`Authorized`, `Options`, `DefaultIdentifierGenerator`) |
 | `Pug.Authorized.DependencyInjection` | `IServiceCollection` extension (`AddAuthorized`) for ASP.NET Core / generic host |
 | `Pug.Authorized.Data.Common` | `IAuthorizedDataStore` abstraction for the persistence layer |
-| `Pug.Authorized.Data.SqlLite` | SQLite-backed `AuthorizationDataStore` implementation |
+| `Pug.Authorized.Data.SqlLite` | SQLite-backed `AuthorizationDataStore` implementation, for one process and a local file |
+| `Pug.Authorized.Data.PostgreSql.AdoNet` | PostgreSQL-backed `AuthorizationDataStore` implementation using ADO.NET, for several processes sharing one database |
+| `Pug.Authorized.Data.PostgreSql.Dapper` | The same PostgreSQL store using Dapper, sharing the ADO.NET store's table |
 | `Pug.Authorized.WebApi` | ASP.NET Core Minimal API endpoints for ACL management over HTTP |
 
 ## Usage
@@ -66,6 +69,10 @@ Create the SQLite database before first use:
 ```csharp
 AuthorizationDataStore.Create("authorizations.sqlite");
 ```
+
+A SQLite database created by version 1.1.0 holds its last-update timestamps as text. Run the store's schema version 2 script on it once; it converts them (see `claude/pug-authorized/skills/authorized-upgrade/SKILL.md`).
+
+For PostgreSQL, create the table instead with `Pug.Authorized.Data.PostgreSql.AdoNet.AuthorizationDataStore.CreateSchema(connectionString)` (or the `Pug.Authorized.Data.PostgreSql.Dapper` store's), which does nothing when the table exists. The database itself must already exist.
 
 ### 2. Register services
 
@@ -84,6 +91,10 @@ builder.Services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
         SQLiteFactory.Instance
     )
 );
+
+// or a PostgreSQL data store:
+// builder.Services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
+//     new Pug.Authorized.Data.PostgreSql.AdoNet.AuthorizationDataStore(connectionString));
 
 // Register IAuthorized, and the Authorized class as the same singleton
 builder.Services.AddAuthorized(
