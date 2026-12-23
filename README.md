@@ -51,10 +51,10 @@ Context conditions on individual entries enable attribute-based checks (e.g. "on
 | Package | Purpose |
 |---------|---------|
 | `Pug.Authorized.Models` | Data types shared by every package: nouns, scopes, access control entries and permissions |
-| `Pug.Authorized.Common` | Core abstractions: `IAuthorized` interface and exception types |
+| `Pug.Authorized.Abstractions` | Core abstractions: `IAuthorized` interface and exception types. Named `Pug.Authorized.Common` up to version 1.1.0 |
 | `Pug.Authorized` | Framework implementation (`Authorized`, `Options`, `DefaultIdentifierGenerator`) |
 | `Pug.Authorized.DependencyInjection` | `IServiceCollection` extension (`AddAuthorized`) for ASP.NET Core / generic host |
-| `Pug.Authorized.Data.Common` | `IAuthorizedDataStore` abstraction for the persistence layer |
+| `Pug.Authorized.Data.Abstractions` | `IAuthorizedDataStore` abstraction for the persistence layer. Named `Pug.Authorized.Data.Common` up to version 1.1.0 |
 | `Pug.Authorized.Data.SqlLite` | SQLite-backed `AuthorizationDataStore` implementation, for one process and a local file |
 | `Pug.Authorized.Data.PostgreSql.AdoNet` | PostgreSQL-backed `AuthorizationDataStore` implementation using ADO.NET, for several processes sharing one database |
 | `Pug.Authorized.Data.PostgreSql.Dapper` | The same PostgreSQL store using Dapper, sharing the ADO.NET store's table |

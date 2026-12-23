@@ -12,10 +12,10 @@ For what the options mean, see `authorized-concepts`. For calling it, see `autho
 | Package | For |
 |---|---|
 | `Pug.Authorized.Models` | `Noun`, `Permissions`, `AccessControlEntryDefinition`, `AccessControlEntry`, `AccessControlContextEntry`, `AccessControlContextMatchType` (namespace `Pug.Authorized`) |
-| `Pug.Authorized.Common` | `IAuthorized`, `DuplicateIdentifierException` |
+| `Pug.Authorized.Abstractions` | `IAuthorized`, `DuplicateIdentifierException`. Named `Pug.Authorized.Common` up to 1.1.0 |
 | `Pug.Authorized` | `Authorized`, `Options`, `AdministrativeActionGrantees`, `AdministrativeActions`, `SubjectTypes`, `DefaultIdentifierGenerator` |
 | `Pug.Authorized.DependencyInjection` | `AddAuthorized` (namespace `Pug.Authorized.DependencyInjection`) |
-| `Pug.Authorized.Data.Common` | `IAuthorizedDataStore` (namespace `Pug.Authorized.Data`), for a custom data store |
+| `Pug.Authorized.Data.Abstractions` | `IAuthorizedDataStore` (namespace `Pug.Authorized.Data`), for a custom data store. Named `Pug.Authorized.Data.Common` up to 1.1.0 |
 | `Pug.Authorized.Data.SqlLite` | SQLite store, on System.Data.SQLite. Namespace **`Pug.Authorize.Data.SqlLite`** (no "d") |
 | `Pug.Authorized.Data.PostgreSql.AdoNet` | PostgreSQL store on Npgsql, ADO.NET only |
 | `Pug.Authorized.Data.PostgreSql.Dapper` | PostgreSQL store on Npgsql and Dapper |

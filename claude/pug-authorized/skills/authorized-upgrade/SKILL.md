@@ -1,13 +1,26 @@
 ---
 name: authorized-upgrade
-description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized, gets an obsolete warning for Options.ManagementDomain, grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, throws InvalidOperationException from MapAuthorizationApis, calls the ACL management Web API, or keeps a SQLite database created by 1.1.0.
+description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized, gets an obsolete warning for Options.ManagementDomain, grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, throws InvalidOperationException from MapAuthorizationApis, calls the ACL management Web API, keeps a SQLite database created by 1.1.0, or fails to build with error PUGAUTHORIZED001 because it still references Pug.Authorized.Common or Pug.Authorized.Data.Common.
 ---
 
 # Upgrading from Pug.Authorized 1.1.0
 
 What changed in behaviour, and what a host has to do. The current behaviour is described in `authorized-concepts`.
 
-The release after 1.1.0 is 2.0.0, and from 2.0.0 every `Pug.Authorized.*` package shares its major and minor version. **To do:** upgrade every `Pug.Authorized.*` package to 2.0.0, including `Pug.Authorized.Models` (from 1.0.0) and `Pug.Authorized.Common` (from 1.1.0), which have no code changes. Later 2.0.x patches can differ between packages: take the latest of each (`authorized-host`).
+The release after 1.1.0 is 2.0.0, and from 2.0.0 every `Pug.Authorized.*` package shares its major and minor version. **To do:** upgrade every `Pug.Authorized.*` package to 2.0.0, including `Pug.Authorized.Models` (from 1.0.0), which has no code changes. Later 2.0.x patches can differ between packages: take the latest of each (`authorized-host`).
+
+## Two packages were renamed
+
+| Up to 1.1.0 | From 2.0.0 |
+|---|---|
+| `Pug.Authorized.Common` | `Pug.Authorized.Abstractions` |
+| `Pug.Authorized.Data.Common` | `Pug.Authorized.Data.Abstractions` |
+
+The namespaces did not change (`Pug.Authorized` and `Pug.Authorized.Data`), so no `using` directive changes. `Pug.Authorized.Abstractions` 2.0.0 has no code changes from `Pug.Authorized.Common` 1.1.0; `Pug.Authorized.Data.Abstractions` 2.0.0 has the interface changes described under "Custom `IAuthorizedDataStore` implementations".
+
+The old and new packages hold the same types, so a project must not reference both. The new packages stop such a build with error `PUGAUTHORIZED001`, which names the old package.
+
+**To do:** replace each package reference to an old name with the new name at 2.0.0. If the error remains, another package still brings in the old one, for example a data store built for 1.1.0: run `dotnet nuget why <project> Pug.Authorized.Common` (or `Pug.Authorized.Data.Common`) to find it, then upgrade or remove it.
 
 ## Arguments are now validated
 
@@ -87,7 +100,7 @@ The release after 1.1.0 is 2.0.0, and from 2.0.0 every `Pug.Authorized.*` packag
 
 ## Custom `IAuthorizedDataStore` implementations
 
-The interface changed, so a store written for 1.1.0 does not compile:
+The interface changed, so a store written for 1.1.0 does not compile. It is now in `Pug.Authorized.Data.Abstractions` instead of `Pug.Authorized.Data.Common`; see "Two packages were renamed".
 
 - `GetAccessControlEntriesAsync(purpose, scope, subject)` lists a subject's entries for every action. Permission checks use the new `GetAccessControlEntryDefinitionsForActionAsync(purpose, scope, subject, action)`, which returns the definitions for exactly one action.
 - New `LockObjectAsync(scope)`: lock exactly that scope until the transaction ends, or do nothing if your writes already exclude each other.

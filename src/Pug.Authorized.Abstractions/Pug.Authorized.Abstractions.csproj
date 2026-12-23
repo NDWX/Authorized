@@ -4,16 +4,16 @@
 		<TargetFrameworks>netcoreapp3.0;net5.0;net6.0;net8.0;net10.0</TargetFrameworks>
 		<LangVersion>10</LangVersion>
 		<RootNamespace>Pug.Authorized</RootNamespace>
-		<Title>Pug.Authorized.Common</Title>
+		<Title>Pug.Authorized.Abstractions</Title>
 		<Company>Pug Computing</Company>
 		<RepositoryType>Git</RepositoryType>
 		<RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
         <PackagePatchVersion>0</PackagePatchVersion>
 		<PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
 		<License>Apache2.0</License>
-		<PackageTags>Pug.Authorized Authorization Framework Common Types</PackageTags>
+		<PackageTags>Pug.Authorized Authorization Framework Abstractions</PackageTags>
 		<PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
-		<PackageReleaseNotes>No code changes since 1.1.0. Every Pug.Authorized package now shares the major and minor version, so this package moves to 2.0.0 with the rest of the family.</PackageReleaseNotes>
+		<PackageReleaseNotes>Renamed from Pug.Authorized.Common, whose last version is 1.1.0; the namespaces are unchanged, and there are no code changes since 1.1.0. A project that also references Pug.Authorized.Common fails to build with error PUGAUTHORIZED001, because the two packages hold the same types. Every Pug.Authorized package now shares the major and minor version, 2.0.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -26,6 +26,11 @@
 
 	<ItemGroup>
 	  <ProjectReference Include="../Pug.Authorized.Models/Pug.Authorized.Models.csproj" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <!-- Stops the build of a project that also references Pug.Authorized.Common; see the file. -->
+	  <None Include="buildTransitive/Pug.Authorized.Abstractions.targets" Pack="true" PackagePath="buildTransitive/" />
 	</ItemGroup>
 
 </Project>

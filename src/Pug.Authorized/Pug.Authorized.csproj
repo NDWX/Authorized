@@ -17,8 +17,8 @@
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="../Pug.Authorized.Common/Pug.Authorized.Common.csproj" />
-	  <ProjectReference Include="../Pug.Authorized.Data.Common/Pug.Authorized.Data.Common.csproj" />
+	  <ProjectReference Include="../Pug.Authorized.Abstractions/Pug.Authorized.Abstractions.csproj" />
+	  <ProjectReference Include="../Pug.Authorized.Data.Abstractions/Pug.Authorized.Data.Abstractions.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

@@ -14,9 +14,9 @@ env:
   BuildConfiguration: debug
   Solution: Pug.Authorized.sln
   ModelsProject: src/Pug.Authorized.Models/Pug.Authorized.Models.csproj
-  CommonProject: src/Pug.Authorized.Common/Pug.Authorized.Common.csproj
+  AbstractionsProject: src/Pug.Authorized.Abstractions/Pug.Authorized.Abstractions.csproj
   MainProject: src/Pug.Authorized/Pug.Authorized.csproj
-  DataCommonProject: src/Pug.Authorized.Data.Common/Pug.Authorized.Data.Common.csproj
+  DataAbstractionsProject: src/Pug.Authorized.Data.Abstractions/Pug.Authorized.Data.Abstractions.csproj
   SqlLiteDataProject: src/Pug.Authorized.Data.SqlLite/Pug.Authorized.Data.SqlLite.csproj
   PostgreSqlAdoNetDataProject: src/Pug.Authorized.Data.PostgreSql.AdoNet/Pug.Authorized.Data.PostgreSql.AdoNet.csproj
   PostgreSqlDapperDataProject: src/Pug.Authorized.Data.PostgreSql.Dapper/Pug.Authorized.Data.PostgreSql.Dapper.csproj
