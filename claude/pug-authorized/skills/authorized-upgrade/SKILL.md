@@ -7,7 +7,7 @@ description: Use when upgrading a host or a custom data store from Pug.Authorize
 
 What changed in behaviour, and what a host has to do. The current behaviour is described in `authorized-concepts`.
 
-The release after 1.1.0 is 2.0.0 for `Pug.Authorized`, `Pug.Authorized.Data.Common`, `Pug.Authorized.Data.SqlLite`, `Pug.Authorized.DependencyInjection` and `Pug.Authorized.WebApi` (from 1.0.0). `Pug.Authorized.Models` (1.0.0) and `Pug.Authorized.Common` (1.1.0) are unchanged. Upgrade the five packages together.
+The release after 1.1.0 is 2.0.0, and from 2.0.0 every `Pug.Authorized.*` package shares its major and minor version. **To do:** upgrade every `Pug.Authorized.*` package to 2.0.0, including `Pug.Authorized.Models` (from 1.0.0) and `Pug.Authorized.Common` (from 1.1.0), which have no code changes. Later 2.0.x patches can differ between packages: take the latest of each (`authorized-host`).
 
 ## Arguments are now validated
 

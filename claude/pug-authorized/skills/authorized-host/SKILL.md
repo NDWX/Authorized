@@ -21,7 +21,9 @@ For what the options mean, see `authorized-concepts`. For calling it, see `autho
 | `Pug.Authorized.Data.PostgreSql.Dapper` | PostgreSQL store on Npgsql and Dapper |
 | `Pug.Authorized.WebApi` | ACL management endpoints (namespace `Pug.Authorized.Rest`) |
 
-`NounQualifier`, `NotAuthorized`, `IPrincipalIdentityAccessor` and `IPrincipalRoleProvider` come from `Pug.Application.Security` (`using Pug.Application.Security;`), and `IApplicationData<T>` from `Pug.Application.Data`. The libraries target `net6.0`, `net8.0` and `net10.0`. Keep every `Pug.Authorized.*` package at one version.
+`NounQualifier`, `NotAuthorized`, `IPrincipalIdentityAccessor` and `IPrincipalRoleProvider` come from `Pug.Application.Security` (`using Pug.Application.Security;`), and `IApplicationData<T>` from `Pug.Application.Data`. The libraries target `net6.0`, `net8.0` and `net10.0`.
+
+Every `Pug.Authorized.*` package shares its major and minor version. **Reference the same major.minor version of every `Pug.Authorized.*` package, and the latest patch of each**, for example `2.0.*`. The major and minor version names the contract between the packages, so any 2.0.x data store works with any 2.0.x `Pug.Authorized`. A patch is a package's own: a bug fix, or a change no host can observe, raises the patch of the changed package only, so packages of one major.minor can have different patch numbers.
 
 ## Choosing a data store
 

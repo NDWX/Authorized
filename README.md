@@ -60,6 +60,24 @@ Context conditions on individual entries enable attribute-based checks (e.g. "on
 | `Pug.Authorized.Data.PostgreSql.Dapper` | The same PostgreSQL store using Dapper, sharing the ADO.NET store's table |
 | `Pug.Authorized.WebApi` | ASP.NET Core Minimal API endpoints for ACL management over HTTP |
 
+## Versioning
+
+Every `Pug.Authorized.*` package shares its major and minor version. **Reference the same major.minor version of every package you use, and the latest patch of each**, for example `2.0.*`:
+
+```xml
+<PackageReference Include="Pug.Authorized.DependencyInjection" Version="2.0.*" />
+<PackageReference Include="Pug.Authorized.Data.PostgreSql.AdoNet" Version="2.0.*" />
+```
+
+| Change | New version |
+|--------|-------------|
+| A bug fix, or a change no host can observe (performance, maintainability), in one package | That package's patch only, for example `Pug.Authorized.Data.SqlLite` 2.0.1; the others keep theirs |
+| A schema change a data store works without, for example an index | That store's patch, with an optional upgrade script |
+| A new public API in any package | The minor version of every package, for example 2.1.0 |
+| A breaking change in any package, or a schema migration a host must run | The major version of every package, for example 3.0.0 |
+
+So any 2.0.x data store works with any 2.0.x `Pug.Authorized`, and a fix to one data store does not make the others publish a release. The shared version is set in `Directory.Build.props`; each package sets its own patch in its project file.
+
 ## Usage
 
 ### 1. Initialize the data store

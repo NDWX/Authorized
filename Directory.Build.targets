@@ -1,0 +1,21 @@
+<Project>
+
+	<!--
+	Builds each packable project's versions from the shared major and minor version (PugAuthorizedVersion, in
+	Directory.Build.props) and the project's own PackagePatchVersion. This file is imported after the project's own
+	properties, which is why the versions are set here and not in Directory.Build.props.
+	-->
+	<PropertyGroup Condition="'$(PackagePatchVersion)' != ''">
+		<Version>$(PugAuthorizedVersion).$(PackagePatchVersion)</Version>
+		<PackageVersion>$(Version)</PackageVersion>
+		<AssemblyVersion>$(Version).0</AssemblyVersion>
+		<FileVersion>$(Version).0</FileVersion>
+	</PropertyGroup>
+
+	<!-- A packable project without a patch number would silently be packed as version 1.0.0. -->
+	<Target Name="RequirePackagePatchVersion" BeforeTargets="Build;Pack"
+			Condition="'$(IsPackable)' != 'false' and '$(PackagePatchVersion)' == ''">
+		<Error Text="$(MSBuildProjectName) is packable but sets no PackagePatchVersion; see Directory.Build.props." />
+	</Target>
+
+</Project>

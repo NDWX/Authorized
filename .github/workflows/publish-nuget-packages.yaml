@@ -22,6 +22,8 @@ jobs:
   build:
     name: Build and publish NuGet packages
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to push the <PackageId>.<PackageVersion> tags after publishing
     steps:
       - uses: actions/checkout@v4
         with:
@@ -35,6 +37,15 @@ jobs:
           source-url: https://nuget.pkg.github.com/Authorized/index.json
         env:
           NUGET_AUTH_TOKEN: ${{secrets.GITHUB_TOKEN}}
+
+      # Every packable project, for the version check before publishing and the package tags after it.
+      - name: List packable projects
+        run: echo "PackableProjects=${{env.ModelsProject}} ${{env.CommonProject}} ${{env.DataCommonProject}} ${{env.SqlLiteDataProject}} ${{env.PostgreSqlAdoNetDataProject}} ${{env.PostgreSqlDapperDataProject}} ${{env.MainProject}} ${{env.DependencyInjectionProject}} ${{env.WebApiProject}}" >> "$GITHUB_ENV"
+
+      # Fails before anything is published if a package changed since its current version was released: the pushes
+      # below use --skip-duplicate, which would otherwise skip that package without an error.
+      - name: Check that every changed package has a new version
+        run: .github/scripts/check-package-versions.sh $PackableProjects
 
       - name: Restore NuGet packages
         run: dotnet restore ${{env.Solution}}
@@ -131,3 +142,7 @@ jobs:
 
       - name: Clear packages folder
         run: rm packages/*.nupkg
+
+      # Marks each newly published version, which the version check in a later release compares against.
+      - name: Tag the published package versions
+        run: .github/scripts/tag-package-versions.sh $PackableProjects
