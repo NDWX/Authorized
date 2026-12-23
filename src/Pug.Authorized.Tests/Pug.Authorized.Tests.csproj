@@ -1,4 +1,4 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
 	<PropertyGroup>
 		<TargetFramework>net10.0</TargetFramework>
@@ -26,7 +26,14 @@
 	</ItemGroup>
 
 	<ItemGroup>
+	  <!-- For WebApplication, to test the Web API registration and mapping -->
+	  <FrameworkReference Include="Microsoft.AspNetCore.App" />
+	</ItemGroup>
+
+	<ItemGroup>
 	  <ProjectReference Include="../Pug.Authorized.Data.SqlLite/Pug.Authorized.Data.SqlLite.csproj" />
+	  <ProjectReference Include="../Pug.Authorized.DependencyInjection/Pug.Authorized.DependencyInjection.csproj" />
+	  <ProjectReference Include="../Pug.Authorized.WebApi/Pug.Authorized.WebApi.csproj" />
 	  <ProjectReference Include="../Pug.Authorized/Pug.Authorized.csproj" />
 	</ItemGroup>
 

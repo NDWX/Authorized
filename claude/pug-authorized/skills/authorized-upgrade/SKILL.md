@@ -1,6 +1,6 @@
 ---
 name: authorized-upgrade
-description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized or from the Authorized constructor (ManagementDomain), grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, or fails to compile against IAuthorizedDataStore.
+description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized or from the Authorized constructor (ManagementDomain), grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, or throws InvalidOperationException from MapAuthorizationApis.
 ---
 
 # Upgrading from Pug.Authorized 1.1.0
@@ -37,6 +37,11 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 ## Transactions
 
 1.1.0 joined the caller's ambient transaction when there was one, so the caller's rollback undid permission changes; otherwise each call ran in a Serializable transaction. Now each call runs in a transaction of its own (`RequiresNew`): reads at Repeatable Read, writes at Read Committed. **To do:** don't rely on your rollback to undo a permission change; make it last, or compensate.
+
+## Registration
+
+- `AddAuthorized` now registers `IAuthorized` as well as the `Authorized` class, both as one singleton. **To do:** remove a host's own `IAuthorized` registration that forwards to the `Authorized` class; it is now redundant. A registration of a different `IAuthorized` implementation made after `AddAuthorized` still wins, because the container resolves the last registration.
+- `MapAuthorizationApis` now throws `InvalidOperationException` when the `WebApiHandler` class is not registered. In 1.1.0 it mapped no routes and gave no error. **To do:** call `AddAuthorizationWebApiHandler` before building the application, or stop calling `MapAuthorizationApis`.
 
 ## SQLite store
 

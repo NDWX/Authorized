@@ -17,6 +17,13 @@ public static class WebApplicationExtensions
 			;
 	}
 	
+	/// <summary>
+	/// Maps the access control list management endpoints under <paramref name="basePath"/>.
+	/// </summary>
+	/// <exception cref="InvalidOperationException">
+	/// <see cref="WebApiHandler"/> is not registered; call
+	/// <see cref="HostBuilderExtensions.AddAuthorizationWebApiHandler"/> when configuring services.
+	/// </exception>
 	public static WebApplication MapAuthorizationApis( this WebApplication webApplication,
 														string basePath = "/authorizations" )
 	{
@@ -25,8 +32,11 @@ public static class WebApplicationExtensions
 
 		WebApiHandler? webApiHandler = webApplication.Services.GetService<WebApiHandler>();
 
+		// Without the handler there is nothing to map. Mapping nothing silently would leave a host with no endpoints
+		// and no hint why, so fail at startup instead.
 		if( webApiHandler is null )
-			return webApplication;
+			throw new InvalidOperationException(
+				$"{nameof(WebApiHandler)} is not registered. Call {nameof(HostBuilderExtensions.AddAuthorizationWebApiHandler)} when configuring services." );
 
 		webApplication.MapGet(
 						$"{basePath}/objects/{{domain}}/{{objectType}}/{{objectIdentifier}}/effectivePermission",

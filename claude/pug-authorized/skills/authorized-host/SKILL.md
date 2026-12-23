@@ -78,11 +78,9 @@ services.AddAuthorized(
 		AdministrativeActionGrantees = AdministrativeActionGrantees.Administrators
 	},
 	new DefaultIdentifierGenerator() );
-
-// AddAuthorized registers the Authorized class only. Register the interface too, to inject IAuthorized
-// (the Web API handler needs it):
-services.AddSingleton<IAuthorized>( provider => provider.GetRequiredService<Authorized>() );
 ```
+
+`AddAuthorized` registers the `Authorized` class and `IAuthorized`, both resolving to one singleton. Inject `IAuthorized`, except where you need the `effectiveRoles` overload of `IsAuthorizedAsync`, which only the `Authorized` class has. Versions up to 1.1.0 registered only the `Authorized` class.
 
 `Authorized` is a singleton and is built on first resolution, so a bad `Options` throws then, not at `AddAuthorized`. A missing data store, identity accessor or role provider throws at the same point.
 
@@ -97,8 +95,8 @@ Each `IAuthorized` call runs in a new transaction (`RequiresNew`): reads at Repe
 ```csharp
 using Pug.Authorized.Rest;
 
-services.AddAuthorizationWebApiHandler();   // needs IAuthorized registered, see above
-app.MapAuthorizationApis( "/authorizations" );   // maps nothing if the handler is not registered
+services.AddAuthorizationWebApiHandler();   // the handler needs IAuthorized, which AddAuthorized registers
+app.MapAuthorizationApis( "/authorizations" );   // throws InvalidOperationException if the handler is not registered
 ```
 
 Every endpoint requires authorization and takes `purpose` as an HTTP header. The routes address an object as `objects/{domain}/{objectType}/{objectIdentifier}`, so they reach only single objects: entries for a type, a domain, or every domain must be set through `IAuthorized`.
