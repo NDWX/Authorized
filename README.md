@@ -263,19 +263,42 @@ var app = builder.Build();
 app.MapAuthorizationApis(basePath: "/authorizations");
 ```
 
-The following endpoints are registered (all require authentication):
+Every endpoint requires authentication and takes `purpose` as an HTTP header. Each scope has its own routes, under these paths below the base path:
 
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET` | `/authorizations/objects/{domain}/{objectType}/{objectIdentifier}/effectivePermission` | Check effective permission for a subject/action |
-| `GET` | `/authorizations/objects/{domain}/{objectType}/{objectIdentifier}/accessControlLists` | Retrieve full ACL for an object |
-| `GET` | `/authorizations/objects/{domain}/{objectType}/{objectIdentifier}/accessControlLists/subjects/{subjectType}/{subjectIdentifier}` | Retrieve ACEs for one subject |
-| `POST` | `/authorizations/objects/{domain}/{objectType}/{objectIdentifier}/accessControlLists/subjects/{subjectType}/{subjectIdentifier}` | Set ACEs for one subject |
-| `POST` | `/authorizations/objects/{domain}/{objectType}/{objectIdentifier}/accessControlLists/` | Set ACL for multiple subjects |
+| Scope | Path |
+|-------|------|
+| One object | `/objects/{domain}/{objectType}/{objectIdentifier}` |
+| Every object of a type in a domain | `/objects/{domain}/{objectType}` |
+| Every object in a domain | `/objects/{domain}` |
+| Every object of a type in every domain | `/objectTypes/{objectType}` |
+| Every object in every domain | the base path itself |
 
-Pass `purpose` as an HTTP header on all requests.
+Under each scope's path, the following endpoints are registered:
 
-`MapAuthorizationApis` throws an `InvalidOperationException` when the `WebApiHandler` class is not registered. The routes address only one specific object, so entries on a type, a whole domain or every domain cannot be managed over HTTP (see issue #10).
+| Method | Path under the scope's path | Description |
+|--------|-----------------------------|-------------|
+| `GET` | `/effectivePermission?subjectType=&subjectIdentifier=&action=` | Check a subject's permission for an action at the scope |
+| `GET` | `/accessControlLists` | Retrieve the scope's access control list, for every subject |
+| `POST` | `/accessControlLists` | Replace the entries of several subjects at the scope |
+| `GET` | `/accessControlLists/subjects/{subjectType}/{subjectIdentifier}` | Retrieve one subject's entries at the scope |
+| `POST` | `/accessControlLists/subjects/{subjectType}/{subjectIdentifier}` | Replace one subject's entries at the scope |
+
+For example, `GET /authorizations/objectTypes/DOCUMENT/accessControlLists` returns the entries for documents in every domain.
+
+An access control list is an array with one element per subject, both in a `GET` response and in a `POST` body. In a `POST` body each subject may appear only once, and `entries` is required; an empty array removes the subject's entries at the scope:
+
+```json
+[
+  {
+    "subject": { "type": "USER", "identifier": "alice" },
+    "entries": [ { "action": "READ", "permissions": 2, "context": [] } ]
+  }
+]
+```
+
+A request that `IAuthorized` refuses gets `403 Forbidden`, and an invalid request, such as an object identifier with a whitespace object type, gets `400 Bad Request` with the reason.
+
+`MapAuthorizationApis` throws an `InvalidOperationException` when the `WebApiHandler` class is not registered.
 
 ## Related
 

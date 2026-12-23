@@ -11,6 +11,7 @@
 		  <PrivateAssets>all</PrivateAssets>
 		  <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
 		</PackageReference>
+		<PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.0" />
 		<PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.9.0" />
 		<PackageReference Include="Pug.Application.Security" Version="3.1.0" />
 		<PackageReference Include="xunit" Version="2.6.6" />
@@ -26,7 +27,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <!-- For WebApplication, to test the Web API registration and mapping -->
+	  <!-- For WebApplication, to test the Web API -->
 	  <FrameworkReference Include="Microsoft.AspNetCore.App" />
 	</ItemGroup>
 

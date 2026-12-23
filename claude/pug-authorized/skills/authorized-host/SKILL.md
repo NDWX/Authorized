@@ -99,7 +99,21 @@ services.AddAuthorizationWebApiHandler();   // the handler needs IAuthorized, wh
 app.MapAuthorizationApis( "/authorizations" );   // throws InvalidOperationException if the handler is not registered
 ```
 
-Every endpoint requires authorization and takes `purpose` as an HTTP header. The routes address an object as `objects/{domain}/{objectType}/{objectIdentifier}`, so they reach only single objects: entries for a type, a domain, or every domain must be set through `IAuthorized`.
+Every endpoint requires authorization and takes `purpose` as an HTTP header. Each scope has its own routes under the base path:
+
+| Scope | Path |
+|---|---|
+| one object | `objects/{domain}/{objectType}/{objectIdentifier}` |
+| a type in a domain | `objects/{domain}/{objectType}` |
+| a whole domain | `objects/{domain}` |
+| a type in every domain | `objectTypes/{objectType}` |
+| every domain | the base path itself |
+
+Under each: `GET effectivePermission?subjectType=&subjectIdentifier=&action=`, `GET` and `POST accessControlLists`, and `GET` and `POST accessControlLists/subjects/{subjectType}/{subjectIdentifier}`. A `POST` replaces the entries, as `IAuthorized` does.
+
+An access control list travels as an array, one element per subject: `[{ "subject": { "type": "USER", "identifier": "alice" }, "entries": [...] }]` (`SubjectAccessControlEntries` in a response, `SubjectAccessControlEntryDefinitions` in a request). In a request each subject appears at most once and `entries` is required. `NotAuthorized` becomes `403`, and `ArgumentException` (an invalid scope, a repeated subject, missing entries) becomes `400` with the message.
+
+The routes for one object keep their 1.0.0 endpoint names (such as `GetAccessControlListsAsync`); the others add a suffix (`ForObjectTypeInDomain`, `ForDomain`, `ForObjectTypeInEveryDomain`, `ForEveryDomain`).
 
 ## Implementing `IAuthorizedDataStore`
 
