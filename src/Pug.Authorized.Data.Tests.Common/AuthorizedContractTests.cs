@@ -20,8 +20,9 @@ namespace Pug.Authorized.Data.Tests.Common;
 /// </para>
 /// <para>
 /// Every test works on a document in a domain of its own, made by <see cref="NewDocument"/>, so a grant made
-/// by one test cannot answer another test's check. The grant for all domains is the exception: only
-/// <see cref="GrantForAllDomainsShouldApplyToAnObjectInADomain"/> sets one, for an action no other test checks.
+/// by one test cannot answer another test's check. Entries for every domain are the exception, because every
+/// test's document is in their scope: a test that stores one uses an object type made by
+/// <see cref="NewType"/>, or an action no other test checks.
 /// </para>
 /// </remarks>
 public abstract class AuthorizedContractTests<TDataStore>
@@ -46,6 +47,12 @@ public abstract class AuthorizedContractTests<TDataStore>
 
 	private static NounQualifier NewDocument() =>
 		new () { Domain = $"DOMAIN-{Guid.NewGuid():N}", Type = "DOCUMENT", Identifier = "DOCUMENT1" };
+
+	// An object type of its own, for a test that stores entries for the type in every domain.
+	private static string NewType() => $"TYPE-{Guid.NewGuid():N}";
+
+	private static NounQualifier TypeInEveryDomain( string type ) =>
+		new () { Domain = string.Empty, Type = type, Identifier = string.Empty };
 
 	private static AccessControlEntryDefinition Definition( string action, Permissions permissions = Permissions.Allowed ) =>
 		new ()
@@ -198,5 +205,56 @@ public abstract class AuthorizedContractTests<TDataStore>
 		Assert.Equal( 2, actions.Length );
 		Assert.Equal( "READ", actions[1] );
 		Assert.Matches( "^ACTION[1-8]$", actions[0] );
+	}
+
+	[Fact]
+	public async Task GrantForTheTypeInEveryDomainShouldApplyToAnObjectOfThatTypeInAnyDomain()
+	{
+		string type = NewType();
+
+		await SetAsync( TypeInEveryDomain( type ), Definition( "READ" ) );
+
+		// two domains no entry names, as a domain created after the grant would be
+		NounQualifier document = NewDocument() with { Type = type };
+		NounQualifier documentInAnotherDomain = NewDocument() with { Type = type };
+
+		Assert.Equal( Permissions.Allowed, await IsAuthorizedAsync( "READ", document ) );
+		Assert.Equal( Permissions.Allowed, await IsAuthorizedAsync( "READ", documentInAnotherDomain ) );
+		Assert.Equal( Permissions.Allowed, await IsAuthorizedAsync( "READ", document with { Identifier = string.Empty } ) );
+
+		// only that type
+		Assert.Equal( Permissions.Denied, await IsAuthorizedAsync( "READ", NewDocument() with { Type = NewType() } ) );
+	}
+
+	[Fact]
+	public async Task EntryInTheObjectsDomainShouldOverrideGrantForTheTypeInEveryDomain()
+	{
+		string type = NewType();
+		NounQualifier deniedByDomain = NewDocument() with { Type = type };
+		NounQualifier deniedByTypeInDomain = NewDocument() with { Type = type };
+
+		await SetAsync( TypeInEveryDomain( type ), Definition( "READ" ) );
+		await SetAsync( deniedByDomain with { Type = string.Empty, Identifier = string.Empty },
+						Definition( "READ", Permissions.Denied ) );
+		await SetAsync( deniedByTypeInDomain with { Identifier = string.Empty }, Definition( "READ", Permissions.Denied ) );
+
+		Assert.Equal( Permissions.Denied, await IsAuthorizedAsync( "READ", deniedByDomain ) );
+		Assert.Equal( Permissions.Denied, await IsAuthorizedAsync( "READ", deniedByTypeInDomain ) );
+		Assert.Equal( Permissions.Allowed, await IsAuthorizedAsync( "READ", NewDocument() with { Type = type } ) );
+	}
+
+	[Fact]
+	public async Task GrantForTheTypeInEveryDomainShouldOverrideDenialForAllDomains()
+	{
+		// an action no other test checks, because the denial applies to every test's documents
+		string action = $"ARCHIVE-{Guid.NewGuid():N}";
+		string type = NewType();
+
+		await SetAsync( new NounQualifier { Domain = string.Empty, Type = string.Empty, Identifier = string.Empty },
+						Definition( action, Permissions.Denied ) );
+		await SetAsync( TypeInEveryDomain( type ), Definition( action ) );
+
+		Assert.Equal( Permissions.Allowed, await IsAuthorizedAsync( action, NewDocument() with { Type = type } ) );
+		Assert.Equal( Permissions.Denied, await IsAuthorizedAsync( action, NewDocument() with { Type = NewType() } ) );
 	}
 }

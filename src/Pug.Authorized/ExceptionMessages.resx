@@ -45,4 +45,13 @@
     <data name="ACE_ACTION_MUST_BE_SPECIFIED" xml:space="preserve">
         <value>Access control entry action must be specified</value>
     </data>
+    <data name="OBJECT_IDENTIFIER_REQUIRES_TYPE" xml:space="preserve">
+        <value>An object identifier must be specified together with the object type</value>
+    </data>
+    <data name="OBJECT_IDENTIFIER_REQUIRES_DOMAIN" xml:space="preserve">
+        <value>An object identifier must be specified together with the object domain: an object belongs to exactly one domain</value>
+    </data>
+    <data name="MANAGEMENT_DOMAIN_MUST_BE_SPECIFIED" xml:space="preserve">
+        <value>Options.ManagementDomain must be specified: an empty domain means every domain</value>
+    </data>
 </root>

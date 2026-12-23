@@ -1,6 +1,5 @@
 ﻿namespace Pug.Authorized;
 
-[Flags]
 public enum AdministrativeActionGrantees
 {
 	/// <summary>

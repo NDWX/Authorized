@@ -1,0 +1,114 @@
+---
+name: authorized-host
+description: Use when adding Pug.Authorized to an application or service, i.e. choosing its packages, creating the SQLite database or the PostgreSQL schema, choosing between the PostgreSQL ADO.NET and Dapper providers, registering IApplicationData<IAuthorizedDataStore> and calling AddAuthorized with Options (AdministratorRole, AdministrativeUser, ManagementDomain, AdministrativeActionGrantees) and an IdentifierGenerator, providing IPrincipalIdentityAccessor and IPrincipalRoleProvider, resolving IAuthorized, mapping the ACL management Web API (AddAuthorizationWebApiHandler, MapAuthorizationApis), connection-string and transaction requirements (Enlist, isolation, RequiresNew), or implementing a custom IAuthorizedDataStore.
+---
+
+# Hosting Pug.Authorized
+
+For what the options mean, see `authorized-concepts`. For calling it, see `authorized-api`.
+
+## Packages
+
+| Package | For |
+|---|---|
+| `Pug.Authorized.Models` | `Noun`, `Permissions`, `AccessControlEntryDefinition`, `AccessControlEntry`, `AccessControlContextEntry`, `AccessControlContextMatchType` (namespace `Pug.Authorized`) |
+| `Pug.Authorized.Common` | `IAuthorized`, `DuplicateIdentifierException` |
+| `Pug.Authorized` | `Authorized`, `Options`, `AdministrativeActionGrantees`, `AdministrativeActions`, `SubjectTypes`, `DefaultIdentifierGenerator` |
+| `Pug.Authorized.DependencyInjection` | `AddAuthorized` (namespace `Pug.Authorized.DependencyInjection`) |
+| `Pug.Authorized.Data.Common` | `IAuthorizedDataStore` (namespace `Pug.Authorized.Data`), for a custom data store |
+| `Pug.Authorized.Data.SqlLite` | SQLite store, on System.Data.SQLite. Namespace **`Pug.Authorize.Data.SqlLite`** (no "d") |
+| `Pug.Authorized.Data.PostgreSql.AdoNet` | PostgreSQL store on Npgsql, ADO.NET only |
+| `Pug.Authorized.Data.PostgreSql.Dapper` | PostgreSQL store on Npgsql and Dapper |
+| `Pug.Authorized.WebApi` | ACL management endpoints (namespace `Pug.Authorized.Rest`) |
+
+`NounQualifier`, `NotAuthorized`, `IPrincipalIdentityAccessor` and `IPrincipalRoleProvider` come from `Pug.Application.Security` (`using Pug.Application.Security;`), and `IApplicationData<T>` from `Pug.Application.Data`. The libraries target `net6.0`, `net8.0` and `net10.0`. Keep every `Pug.Authorized.*` package at one version.
+
+## Choosing a data store
+
+| Store | Choose when |
+|---|---|
+| SQLite | One process, a local file. Every write takes the database's single write lock, so writes queue. |
+| PostgreSQL, ADO.NET | Several processes, or a host that also uses Dapper with its own type handlers, or uses the SQLite store in the same process. |
+| PostgreSQL, Dapper | Several processes, and nothing else in the process registers Dapper type handlers for `DateTime`. Dapper's handlers are global to the process: the SQLite provider's `DateTime` handler breaks this provider's timestamp reads. When in doubt, use the ADO.NET one. |
+
+Both PostgreSQL stores use the same table (`authorizations`, unquoted camelCase columns, `jsonb` context, `timestamptz` timestamps) and the same locks, so they can share one database.
+
+### SQLite
+
+```csharp
+using System.Data.SQLite;
+using Pug.Authorize.Data.SqlLite;
+
+AuthorizationDataStore.Create( "authorizations.sqlite" );   // once: creates the file and the table
+
+services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
+	new AuthorizationDataStore( "data source=authorizations.sqlite", SQLiteFactory.Instance ) );
+```
+
+The store always sets `Enlist=false` on the connection string and enlists each session in the ambient transaction itself, beginning a write as `IMMEDIATE` and a read as `DEFERRED`. Do not rely on System.Data.SQLite's own enlistment.
+
+### PostgreSQL (11 or later)
+
+```csharp
+using Pug.Authorized.Data.PostgreSql.AdoNet;   // or Pug.Authorized.Data.PostgreSql.Dapper
+
+AuthorizationDataStore.CreateSchema( connectionString );   // idempotent: "create table if not exists"
+
+services.AddSingleton<IApplicationData<IAuthorizedDataStore>>( new AuthorizationDataStore( connectionString ) );
+```
+
+- **Never set `Enlist=false`** on the connection string. Each call relies on its connection enlisting in the call's `TransactionScope`; without it, replacing entries is not atomic and the per-scope lock is released at once.
+- A second constructor takes a `DbProviderFactory` (for example one that wraps Npgsql).
+- Writes to one scope take a transaction-level advisory lock, keyed on the text `pug.authorized.` followed by the scope as a JSON array (for example `pug.authorized.["acme", "DOCUMENT", "report-q1"]`) and hashed with `hashtextextended`. Advisory locks the host takes for itself should not use that prefix. A write waits for the lock up to the command timeout (Npgsql's default is 30 seconds), then fails.
+
+## Registering `Authorized`
+
+The host must register an `IPrincipalIdentityAccessor` (or `ISessionUserIdentityAccessor`) and an `IPrincipalRoleProvider` (or `IUserRoleProvider`). The current principal is who reads and writes entries; the role provider gives each subject's roles.
+
+```csharp
+using Pug.Authorized;
+using Pug.Authorized.DependencyInjection;
+
+services.AddAuthorized(
+	new Options
+	{
+		AdministratorRole = "ADMINISTRATORS",   // members are administrators
+		AdministrativeUser = "admin",           // this user identifier is an administrator
+		ManagementDomain = "management",        // required: null, empty or whitespace throws ArgumentException
+		AdministrativeActionGrantees = AdministrativeActionGrantees.Administrators
+	},
+	new DefaultIdentifierGenerator() );
+
+// AddAuthorized registers the Authorized class only. Register the interface too, to inject IAuthorized
+// (the Web API handler needs it):
+services.AddSingleton<IAuthorized>( provider => provider.GetRequiredService<Authorized>() );
+```
+
+`Authorized` is a singleton and is built on first resolution, so a bad `Options` throws then, not at `AddAuthorized`. A missing data store, identity accessor or role provider throws at the same point.
+
+`DefaultIdentifierGenerator` gives each new entry an IdGen identifier, always with generator id 0. Two processes writing to one database can therefore make the same identifier in the same millisecond: the write that finds it taken throws `DuplicateIdentifierException`, or the database's primary key rejects it, and nothing is stored. With several writing processes, pass your own `IdentifierGenerator` (`Pug.Authorized`, one method: `string GetNext()`) with a distinct generator id per process.
+
+## Transactions
+
+Each `IAuthorized` call runs in a new transaction (`RequiresNew`): reads at Repeatable Read, writes at Read Committed, with the default one-minute timeout. Calling `IAuthorized` inside your own `TransactionScope` is safe at any isolation level, but its writes commit on their own and your rollback does not undo them. If a business change and its permission change must succeed or fail together, make the permission change last, or compensate on failure.
+
+## ACL management Web API
+
+```csharp
+using Pug.Authorized.Rest;
+
+services.AddAuthorizationWebApiHandler();   // needs IAuthorized registered, see above
+app.MapAuthorizationApis( "/authorizations" );   // maps nothing if the handler is not registered
+```
+
+Every endpoint requires authorization and takes `purpose` as an HTTP header. The routes address an object as `objects/{domain}/{objectType}/{objectIdentifier}`, so they reach only single objects: entries for a type, a domain, or every domain must be set through `IAuthorized`.
+
+## Implementing `IAuthorizedDataStore`
+
+Derive the store from `ApplicationData<TSession>` (`Pug.Application.Data`) and implement the session. The interface's XML documentation is the contract; in short:
+
+- **Exact matching.** Every member compares purpose, each scope field, the subject and the action exactly and case-sensitively. A null domain, type or identifier is stored and looked up as `''`. No member widens a scope; `Authorized` does.
+- **One entry per action** per subject, scope and purpose: enforce it with a unique constraint, and make a duplicate insert throw.
+- **Transactions.** Each call arrives inside an ambient `TransactionScope`, at Repeatable Read for a read and Read Committed for a write. Take part in it, by letting the connection enlist or by enlisting the session yourself, at a level that gives at least those guarantees.
+- **`LockObjectAsync(scope)`** must hold a lock on exactly that scope (every purpose and subject) until the transaction ends, so that writes to one scope run one after another. A store whose writes already exclude each other may do nothing.
+- Reuse the shared contract tests (`Pug.Authorized.Data.Tests.Common` in the repository: `DataStoreContractTests` and `AuthorizedContractTests`) by deriving a class per test fixture.

@@ -23,10 +23,14 @@ Role-based access control at the application level often collapses into blunt ro
 
 Pug.Authorize is an Access Control List (ACL) framework for .NET that attaches explicit `Allowed` or `Denied` entries to the tuple of *(subject, action, object, domain)*. It resolves authorization at runtime through a layered lookup:
 
-1. Check the permission assigned to the subject for the **specific object**
-2. If none, check the permission for the **object type** (all instances of that type)
-3. If none, check the permission for the **action** regardless of object type
-4. Accumulate permissions across all of the subject's roles (logical OR), where any explicit `Denied` overrides all grants
+1. Check the permission assigned to the subject for the **specific object** in its domain
+2. If none, check the permission for the **object type** in the domain (all instances of that type)
+3. If none, check the permission for the **whole domain**
+4. If none, check the permission for the **object type in every domain**
+5. If none, check the permission for the action in **every domain**
+6. Accumulate permissions across all of the subject's roles (logical OR), where any explicit `Denied` overrides all grants
+
+The first scope with a permission decides, so an entry in the object's own domain always overrides an entry for every domain.
 
 Context conditions on individual entries enable attribute-based checks (e.g. "only when the resource is in `pending` state").
 
@@ -40,7 +44,7 @@ Context conditions on individual entries enable attribute-based checks (e.g. "on
 | **Permission** | `Permissions.Allowed`, `Permissions.Denied`, or `Permissions.None` |
 | **Context** | Optional key/value conditions evaluated against runtime state before an ACE applies |
 | **Purpose** | A namespace that scopes ACEs — one data store can serve multiple authorization concerns |
-| **Domain** | Multi-tenancy scope; objects in different domains are fully isolated |
+| **Domain** | Multi-tenancy scope; objects in different domains are fully isolated. An object belongs to exactly one domain |
 
 ## Project Structure
 
@@ -81,32 +85,39 @@ builder.Services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
     )
 );
 
-// Register IAuthorized
+// Register the Authorized class
 builder.Services.AddAuthorized(
     new Options
     {
         AdministratorRole  = "ADMINISTRATORS",   // role name that grants admin access
         AdministrativeUser = "admin",            // user identifier that is always an admin
-        ManagementDomain   = "management",       // domain reserved for admin ACEs
+        ManagementDomain   = "management",       // domain reserved for admin ACEs; must not be empty
         AdministrativeActionGrantees = AdministrativeActionGrantees.Administrators
     },
     new DefaultIdentifierGenerator()
 );
+
+// AddAuthorized registers only the Authorized class, so register IAuthorized as well (see issue #7)
+builder.Services.AddSingleton<IAuthorized>(provider => provider.GetRequiredService<Authorized>());
 ```
 
-`AdministrativeActionGrantees` controls who may call `GetAccessControlEntriesAsync` / `SetAccessControlEntriesAsync`:
+`DefaultIdentifierGenerator` always uses IdGen generator id 0, so only one process should write entries to a database while it is in use (see issue #9).
 
-| Value | Behaviour |
-|-------|-----------|
-| `Administrators` | Only the admin user/role (default) |
-| `AllowedUsers` | Any subject that has been granted `MANAGE_ACCESS_CONTROL_ENTRIES` |
-| `Subject` | The subject whose entries are being queried may read their own |
+`AdministrativeActionGrantees` controls who may read access control entries with `GetAccessControlEntriesAsync` and `GetAccessControlListsAsync`. It does not affect writing them; see [Grant permissions](#3-grant-permissions).
+
+| Value | `GetAccessControlEntriesAsync` | `GetAccessControlListsAsync` |
+|-------|--------------------------------|------------------------------|
+| `Administrators` (default) | Administrators only | Administrators only |
+| `AllowedUsers` | A user allowed `VIEW_ACCESS_CONTROL_ENTRIES` on the object, or an administrator who is not denied it | The same as `GetAccessControlEntriesAsync` |
+| `Subject` | Only a user reading their own entries | Nobody |
+
+An administrator is the user named by `AdministrativeUser`, or any user in the role named by `AdministratorRole`. A refused read throws `NotAuthorized`.
 
 ### 3. Grant permissions
 
 Use `SetAccessControlListsAsync` to define permissions for multiple subjects at once, or `SetAccessControlEntriesAsync` for a single subject.
 
-The calling user must be an administrator (or have `MANAGE_ACCESS_CONTROL_ENTRIES` permission when `AdministrativeActionGrantees.AllowedUsers` is configured).
+The calling user must be allowed `MANAGE_ACCESS_CONTROL_ENTRIES` on the object, or be an administrator who is not denied it. This applies whatever `AdministrativeActionGrantees` is set to. A refused write throws `NotAuthorized`.
 
 ```csharp
 // IAuthorized injected via DI
@@ -152,6 +163,18 @@ To grant permissions for an entire object **type** rather than a specific instan
 new NounQualifier { Domain = "acme", Type = "DOCUMENT", Identifier = string.Empty }
 ```
 
+Leave out more fields for broader scopes. The fields narrow from the domain, so an identifier always needs a type and a domain; any other combination throws `ArgumentException`:
+
+| Domain | Type | Identifier | Applies to |
+|--------|------|------------|------------|
+| set | set | set | one object |
+| set | set | empty | every object of the type in the domain |
+| set | empty | empty | every object in the domain |
+| empty | set | empty | every object of the type in **every** domain, including domains created later |
+| empty | empty | empty | every object in every domain |
+
+There is no scope for "one object in every domain": two objects with the same identifier in two domains are two different objects.
+
 ### 4. Check authorization
 
 ```csharp
@@ -169,7 +192,7 @@ if (result == Permissions.Allowed)
 }
 ```
 
-The framework resolves permissions for `alice` directly, then accumulates permissions from any roles/groups `alice` belongs to (via `IPrincipalRoleProvider`). An explicit `Denied` on any entry short-circuits to `Permissions.Denied`.
+The framework resolves permissions for `alice` directly, then accumulates permissions from any roles/groups `alice` belongs to (via `IPrincipalRoleProvider`). An explicit `Denied` on any entry short-circuits to `Permissions.Denied`. The overload that takes `effectiveRoles`, which only the `Authorized` class has, does not yet follow this rule when the subject's own entry allows the action and a role denies it (see issue #8).
 
 ### 5. Contextual (attribute-based) permissions
 
@@ -210,7 +233,7 @@ await authorized.IsAuthorizedAsync(
 
 ### 6. Read access control entries
 
-Retrieve all ACEs for an object/subject pair (subject to `AdministrativeActionGrantees` policy):
+Retrieve all ACEs for an object/subject pair (who may read them is set by `AdministrativeActionGrantees`; see [Register services](#2-register-services)):
 
 ```csharp
 IEnumerable<AccessControlEntry> entries = await authorized.GetAccessControlEntriesAsync(
@@ -231,11 +254,13 @@ IDictionary<Noun, IEnumerable<AccessControlEntry>> acl = await authorized.GetAcc
 
 ## REST API
 
-Register the `WebApiHandler` and map the built-in Minimal API endpoints to expose ACL management over HTTP:
+Register the `WebApiHandler` class and map the built-in Minimal API endpoints to expose ACL management over HTTP. The `WebApiHandler` class needs `IAuthorized`, registered as shown in [Register services](#2-register-services):
 
 ```csharp
 // Program.cs
-builder.Services.AddSingleton<WebApiHandler>();
+using Pug.Authorized.Rest;
+
+builder.Services.AddAuthorizationWebApiHandler();
 
 var app = builder.Build();
 app.MapAuthorizationApis(basePath: "/authorizations");
@@ -252,6 +277,8 @@ The following endpoints are registered (all require authentication):
 | `POST` | `/authorizations/objects/{domain}/{objectType}/{objectIdentifier}/accessControlLists/` | Set ACL for multiple subjects |
 
 Pass `purpose` as an HTTP header on all requests.
+
+`MapAuthorizationApis` maps nothing, without an error, when the `WebApiHandler` class is not registered. The routes address only one specific object, so entries on a type, a whole domain or every domain cannot be managed over HTTP (see issue #10).
 
 ## Related
 

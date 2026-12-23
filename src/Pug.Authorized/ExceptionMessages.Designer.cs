@@ -96,6 +96,33 @@ namespace Pug.Authorized {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Options.ManagementDomain must be specified: an empty domain means every domain.
+        /// </summary>
+        internal static string MANAGEMENT_DOMAIN_MUST_BE_SPECIFIED {
+            get {
+                return ResourceManager.GetString("MANAGEMENT_DOMAIN_MUST_BE_SPECIFIED", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An object identifier must be specified together with the object domain: an object belongs to exactly one domain.
+        /// </summary>
+        internal static string OBJECT_IDENTIFIER_REQUIRES_DOMAIN {
+            get {
+                return ResourceManager.GetString("OBJECT_IDENTIFIER_REQUIRES_DOMAIN", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to An object identifier must be specified together with the object type.
+        /// </summary>
+        internal static string OBJECT_IDENTIFIER_REQUIRES_TYPE {
+            get {
+                return ResourceManager.GetString("OBJECT_IDENTIFIER_REQUIRES_TYPE", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Object identifier must be specified.
         /// </summary>
         internal static string OBJECT_IDENTIFIER_MUST_BE_SPECIFIED {
