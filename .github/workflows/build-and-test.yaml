@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - develop
-      - main
       - support/v*
       - feature/*
       - support/v*/bugfix/*
@@ -27,13 +26,17 @@ jobs:
   build:
     name: Build Projects
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write   # lets the SonarQube Cloud auth step exchange the job's GitHub OIDC token for a Sonar token
+      contents: read
+      packages: read    # setup-dotnet below adds the GitHub Packages source to the NuGet sources
     steps:
-      - name: Set up JDK 17
-        uses: actions/setup-java@v3
+      - name: Set up JDK 21
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
         with:
-          java-version: 17
+          java-version: 21
           distribution: 'zulu' # Alternative distribution options are available.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
 
@@ -45,13 +48,29 @@ jobs:
         env:
           NUGET_AUTH_TOKEN: ${{secrets.GITHUB_TOKEN}}
 
-      - name: SonarCloud Scan
-        run: |
-          dotnet tool install --global dotnet-sonarscanner
-          dotnet sonarscanner begin /o:ndwx /k:NDWX_Authorized /d:sonar.token=${{secrets.SONAR_TOKEN}}  /d:sonar.host.url=https://sonarcloud.io  /d:sonar.cs.opencover.reportsPaths=**/coverage.opencover.xml
+      - name: Cache SonarQube Cloud packages and scanner
+        id: cache-sonar
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      - name: Install SonarQube Cloud scanner
+        if: steps.cache-sonar.outputs.cache-hit != 'true'
+        run: dotnet tool update dotnet-sonarscanner --tool-path ~/.sonar/cache/scanner
+
+      # Secretless analysis: exchanges the job's GitHub OIDC token for a SonarQube Cloud token scoped to this
+      # repository's project, so no SONAR_TOKEN secret is stored. The token lasts 30 minutes by default, and the
+      # "End Sonar scan" step below still needs it, so the build and tests in between must finish within that time.
+      - name: Authenticate to SonarQube Cloud
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        id: auth
+
+      - name: Begin Sonar scan
+        run: ~/.sonar/cache/scanner/dotnet-sonarscanner begin /k:NDWX_Authorized /o:ndwx /d:sonar.token="${{ steps.auth.outputs.sonar-token }}" /d:sonar.host.url=https://sonarcloud.io /d:sonar.cs.opencover.reportsPaths=**/coverage.opencover.xml
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
       - name: Restore NuGet packages
         run: dotnet restore ${{env.Solution}}
@@ -82,6 +101,6 @@ jobs:
           dotnet test --nologo ${{env.Solution}} --no-build --no-restore --verbosity normal -p:CollectCoverage=true -p:CoverletOutputFormat=opencover
 
       - name: End Sonar scan
-        run: dotnet sonarscanner end /d:sonar.token=${{ secrets.SONAR_TOKEN }}
+        run: ~/.sonar/cache/scanner/dotnet-sonarscanner end /d:sonar.token="${{ steps.auth.outputs.sonar-token }}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
