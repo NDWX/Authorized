@@ -43,7 +43,7 @@ Context conditions on individual entries enable attribute-based checks (e.g. "on
 | **Action** | A string naming the operation, e.g. `"READ"`, `"MODIFY"`, `"DELETE"` |
 | **Permission** | `Permissions.Allowed`, `Permissions.Denied`, or `Permissions.None` |
 | **Context** | Optional key/value conditions evaluated against runtime state before an ACE applies |
-| **Purpose** | A namespace that scopes ACEs — one data store can serve multiple authorization concerns |
+| **Purpose** | A namespace that scopes ACEs — one data store can serve multiple authorization concerns. Any string is a purpose, a blank one included; `null` means the same as `""` |
 | **Domain** | Multi-tenancy scope; objects in different domains are fully isolated. An object belongs to exactly one domain |
 
 ## Project Structure
@@ -291,7 +291,7 @@ var app = builder.Build();
 app.MapAuthorizationApis(basePath: "/authorizations");
 ```
 
-Every endpoint requires authentication and takes `purpose` as an HTTP header. Each scope has its own routes, under these paths below the base path:
+Every endpoint requires authentication and takes `purpose` as an HTTP header. A request without the header, or with an empty one, uses the blank purpose: ASP.NET Core drops an empty header, so the two cannot be told apart. Each scope has its own routes, under these paths below the base path:
 
 | Scope | Path |
 |-------|------|

@@ -10,9 +10,16 @@ namespace Pug.Authorized.Rest;
 /// <see cref="WebApplicationExtensions.MapAuthorizationApis"/> maps.
 /// </summary>
 /// <remarks>
+/// <para>
+/// Every handler takes the purpose from the <c>purpose</c> header. A request without that header, or with an empty
+/// one, names the blank purpose: ASP.NET Core drops a header whose value is empty, so the two cannot be told apart,
+/// and IAuthorized treats a null purpose as the blank one.
+/// </para>
+/// <para>
 /// Every handler serves the routes of every scope. A scope's routes carry only some of the <c>domain</c>,
 /// <c>objectType</c> and <c>objectIdentifier</c> route values (see <see cref="ScopeOf"/>), so the handlers read the
 /// scope from the request's route values rather than binding it as parameters.
+/// </para>
 /// </remarks>
 public class WebApiHandler
 {
@@ -62,7 +69,7 @@ public class WebApiHandler
 	[ProducesResponseType( typeof(Permissions), StatusCodes.Status200OK )]
 	public Task<IResult> GetEffectivePermissionAsync(
 		HttpRequest request,
-		[Required, FromHeader] string purpose,
+		[FromHeader] string? purpose,
 		[Required, FromQuery] string subjectType,
 		[Required, FromQuery] string subjectIdentifier,
 		[Required, FromQuery] string action
@@ -89,7 +96,7 @@ public class WebApiHandler
 	[ProducesResponseType( typeof(IEnumerable<SubjectAccessControlEntries>), StatusCodes.Status200OK )]
 	public Task<IResult> GetAccessControlListsAsync(
 		HttpRequest request,
-		[Required, FromHeader] string purpose
+		[FromHeader] string? purpose
 	)
 	{
 		return RespondAsync(
@@ -114,7 +121,7 @@ public class WebApiHandler
 	[ProducesResponseType( typeof(IEnumerable<AccessControlEntry>), StatusCodes.Status200OK )]
 	public Task<IResult> GetAccessControlEntriesAsync(
 		HttpRequest request,
-		[Required, FromHeader] string purpose,
+		[FromHeader] string? purpose,
 		[Required, FromRoute] string subjectType,
 		[Required, FromRoute] string subjectIdentifier
 	)
@@ -139,7 +146,7 @@ public class WebApiHandler
 	[ProducesResponseType( StatusCodes.Status200OK )]
 	public Task<IResult> SetSubjectAccessControlEntries(
 		HttpRequest request,
-		[Required, FromHeader] string purpose,
+		[FromHeader] string? purpose,
 		[Required, FromRoute] string subjectType,
 		[Required, FromRoute] string subjectIdentifier,
 		[Required, FromBody] IEnumerable<AccessControlEntryDefinition> accessControlEntries
@@ -165,7 +172,7 @@ public class WebApiHandler
 	[ProducesResponseType( StatusCodes.Status200OK )]
 	public Task<IResult> SetAccessControlListsAsync(
 		HttpRequest request,
-		[Required, FromHeader] string purpose,
+		[FromHeader] string? purpose,
 		[Required, FromBody] IEnumerable<SubjectAccessControlEntryDefinitions> accessControlLists
 	)
 	{

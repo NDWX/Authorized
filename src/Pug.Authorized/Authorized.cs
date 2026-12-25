@@ -381,7 +381,8 @@ public class Authorized : IAuthorized
 
 	public async Task<Permissions> IsAuthorizedAsync( Noun subject, string action, NounQualifier @object, IDictionary<string, IEnumerable<string>> context, string purpose )
 	{
-		ThrowIfInvalid( Validate( purpose, @object, subject ) );
+		ThrowIfInvalid( Validate( @object, subject ) );
+		purpose ??= string.Empty;
 
 		action.Validate();
 
@@ -429,7 +430,8 @@ public class Authorized : IAuthorized
 													NounQualifier @object,
 													IDictionary<string, IEnumerable<string>> context, string purpose )
 	{
-		ThrowIfInvalid( Validate( purpose, @object, subject ) );
+		ThrowIfInvalid( Validate( @object, subject ) );
+		purpose ??= string.Empty;
 
 		action.Validate();
 
@@ -450,19 +452,18 @@ public class Authorized : IAuthorized
 				).ConfigureAwait( false );
 	}
 
-	// Validates a purpose and a scope. A scope's fields narrow it from left to right, so an identifier needs a
-	// type and a domain: an object belongs to exactly one domain, and two objects with the same identifier in
-	// two domains are two objects. Every other combination is valid: (domain, type, empty) is a type in the
-	// domain, (domain, empty, empty) the domain, (empty, type, empty) the type in every domain, and (empty,
-	// empty, empty) every domain. A null field means the same as an empty one.
+	// Validates a scope. A scope's fields narrow it from left to right, so an identifier needs a type and a
+	// domain: an object belongs to exactly one domain, and two objects with the same identifier in two domains
+	// are two objects. Every other combination is valid: (domain, type, empty) is a type in the domain,
+	// (domain, empty, empty) the domain, (empty, type, empty) the type in every domain, and (empty, empty,
+	// empty) every domain. A null field means the same as an empty one.
+	//
+	// A purpose is not validated: any purpose is valid, a blank one included, and each public member turns a
+	// null purpose into an empty one before using it, because the data stores keep the purpose in a column
+	// that cannot be null.
 	private static OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> Validate(
-		string purpose, NounQualifier @object )
+		NounQualifier @object )
 	{
-		if( string.IsNullOrWhiteSpace( purpose ) )
-			return new PossibleErrors<ArgumentException, ArgumentNullException>(
-				new ArgumentException( ExceptionMessages.VALUE_CANNOT_BE_NULL_OR_WHITESPACE, nameof(purpose) )
-			);
-
 		if( @object is null )
 			return new PossibleErrors<ArgumentException, ArgumentNullException>(
 				new ArgumentNullException( nameof(@object) )
@@ -484,11 +485,11 @@ public class Authorized : IAuthorized
 		return Unit.Value;
 	}
 
-	// Validates a purpose, a scope and a subject; see the overload above for the scope.
+	// Validates a scope and a subject; see the overload above for the scope.
 	private static OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> Validate(
-		string purpose, NounQualifier @object, Noun subject )
+		NounQualifier @object, Noun subject )
 	{
-		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result = Validate( purpose, @object );
+		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result = Validate( @object );
 
 		if( !result.Is<Unit>() )
 			return result;
@@ -523,7 +524,8 @@ public class Authorized : IAuthorized
 
 	public async Task<IEnumerable<AccessControlEntry>> GetAccessControlEntriesAsync( string purpose, NounQualifier @object, Noun subject )
 	{
-		ThrowIfInvalid( Validate( purpose, @object, subject ) );
+		ThrowIfInvalid( Validate( @object, subject ) );
+		purpose ??= string.Empty;
 
 		Dictionary<string, IEnumerable<string>> authorizationContext =
 			PopulateAdministratorAuthorizationContext( purpose, @object, subject );
@@ -602,7 +604,8 @@ public class Authorized : IAuthorized
 
 	public async Task<IDictionary<Noun, IEnumerable<AccessControlEntry>>> GetAccessControlListsAsync( string purpose, NounQualifier @object )
 	{
-		ThrowIfInvalid( Validate( purpose, @object ) );
+		ThrowIfInvalid( Validate( @object ) );
+		purpose ??= string.Empty;
 
 		Dictionary<string, IEnumerable<string>> authorizationContext =
 			PopulateAdministratorAuthorizationContext( purpose, @object );
@@ -749,7 +752,8 @@ public class Authorized : IAuthorized
 
 	public async Task SetAccessControlEntriesAsync( string purpose, NounQualifier @object, Noun subject, IEnumerable<AccessControlEntryDefinition> entries )
 	{
-		ThrowIfInvalid( Validate( purpose, @object, subject ) );
+		ThrowIfInvalid( Validate( @object, subject ) );
+		purpose ??= string.Empty;
 
 		// ReSharper disable once PossibleMultipleEnumeration
 		foreach( AccessControlEntryDefinition entry in entries )
@@ -792,7 +796,8 @@ public class Authorized : IAuthorized
 
 	public async Task SetAccessControlListsAsync( string purpose, NounQualifier @object, IDictionary<Noun, IEnumerable<AccessControlEntryDefinition>> accessControlLists )
 	{
-		ThrowIfInvalid( Validate( purpose, @object ) );
+		ThrowIfInvalid( Validate( @object ) );
+		purpose ??= string.Empty;
 
 		foreach( KeyValuePair<Noun,IEnumerable<AccessControlEntryDefinition>> list in accessControlLists )
 		{

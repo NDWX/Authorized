@@ -13,7 +13,7 @@ Everything below is enforced by the library. The sibling skills say how to wire 
 
 | Term | Type | Meaning |
 |---|---|---|
-| **Purpose** | `string` | A namespace for entries: one data store can serve several unrelated authorization concerns. Every call names one, and entries of one purpose never answer a check for another. Required. |
+| **Purpose** | `string` | A namespace for entries: one data store can serve several unrelated authorization concerns. Every call names one, and entries of one purpose never answer a check for another. Any string is a purpose, a blank one (`""` or whitespace) included; `null` means the same as `""`. |
 | **Scope** (object) | `NounQualifier` (`Pug.Application.Security`): `Domain`, `Type`, `Identifier` | What an entry applies to, or what a check asks about. See the scopes table. |
 | **Subject** | `Noun` (`Pug.Authorized`): `Type`, `Identifier` | Who the entry is for: `SubjectTypes.User` (`"USER"`) or `SubjectTypes.Group` (`"GROUP"`, a role). Both fields required. |
 | **Entry** | `AccessControlEntryDefinition`: `Action`, `Permissions`, `Context` | One action for one subject at one scope. Stored as an `AccessControlEntry` with an `Identifier`, a `Registration` and a `LastUpdate` stamp. |

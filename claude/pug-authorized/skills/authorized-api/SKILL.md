@@ -111,7 +111,7 @@ Both return what is stored at **exactly** that scope, for every action: not the 
 | Exception | When |
 |---|---|
 | `ArgumentNullException` | The scope or the subject is null |
-| `ArgumentException` | A null or whitespace purpose or action; a scope with an identifier but no domain or no type; a subject without a type or an identifier; a definition without an action |
+| `ArgumentException` | A null or whitespace action; a scope with an identifier but no domain or no type; a subject without a type or an identifier; a definition without an action |
 | `NotAuthorized` (`Pug.Application.Security`) | The current principal may not read or write those entries |
 | `DuplicateIdentifierException` | The identifier generator returned an identifier already in use |
 | The store's database exception (`DbException`) | Two definitions with one action in one write; a write waited too long for another write to the same scope |

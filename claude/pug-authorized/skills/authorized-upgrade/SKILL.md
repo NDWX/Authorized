@@ -28,9 +28,10 @@ The old and new packages hold the same types, so a project must not reference bo
 
 | Now rejected | With |
 |---|---|
-| A null or whitespace purpose | `ArgumentException` (`purpose`) |
 | A scope with an identifier but no domain, or no type | `ArgumentException` |
 | A null subject, or one without a type or an identifier | `ArgumentNullException` / `ArgumentException` |
+
+A purpose is not validated: any string is a purpose, a blank one included, as in 1.1.0. A null purpose now means the same as `""`; 1.1.0 passed it to the data store, which cannot store a null purpose.
 
 **To do:** give every object a domain and a type. Entries a host stored in 1.1.0 at a scope with an identifier but no domain are never consulted by a check and can no longer be read or replaced through `IAuthorized`. Find and delete them in the database: `objectIdentifier <> '' and (domain = '' or objectType = '')`.
 
@@ -76,6 +77,7 @@ The old and new packages hold the same types, so a project must not reference bo
 - The access control list endpoints (`GET` and `POST .../accessControlLists`) used a dictionary keyed by subject, which System.Text.Json cannot read or write, so they always failed. They now use an array of `{ subject, entries }`.
 - `POST .../accessControlLists/subjects/{subjectType}/{subjectIdentifier}` read the subject from the query string, so a request with the subject only in the path got `400`. It now reads it from the path.
 - A refused request now gets `403` and an invalid one `400`; both got `500` before.
+- A request without a `purpose` header, or with an empty one, now uses the blank purpose; it got `400` before. ASP.NET Core drops an empty header, so the two cannot be told apart. **To do:** check that every client sends the header, unless it means the blank purpose.
 - The `WebApiHandler` methods now take the `HttpRequest` and read the scope from its route values, instead of taking `domain`, `objectType` and `objectIdentifier` parameters. **To do:** only a host that calls those methods directly, rather than through `MapAuthorizationApis`, has to change.
 
 ## SQLite store
