@@ -2,7 +2,7 @@
 
 Multi-tenant role-based application object authorization framework.
 
-![develop - build](https://github.com/NDWX/Authorized/workflows/develop%20-%20build/badge.svg?branch=develop) ![main - build and NuGet publish](https://github.com/NDWX/Authorized/workflows/main%20-%20build%20and%20NuGet%20publish/badge.svg?branch=main)
+[![Build and test (develop)](https://github.com/NDWX/Authorized/actions/workflows/build-and-test.yaml/badge.svg?branch=develop)](https://github.com/NDWX/Authorized/actions/workflows/build-and-test.yaml?query=branch%3Adevelop) [![Build and test (main)](https://github.com/NDWX/Authorized/actions/workflows/build-and-test.yaml/badge.svg?branch=main)](https://github.com/NDWX/Authorized/actions/workflows/build-and-test.yaml?query=branch%3Amain) [![Publish NuGet packages](https://github.com/NDWX/Authorized/actions/workflows/release.yaml/badge.svg)](https://github.com/NDWX/Authorized/actions/workflows/release.yaml)
 
 [![Lines of Code](https://sonarcloud.io/api/project_badges/measure?project=NDWX_Authorized&metric=ncloc)](https://sonarcloud.io/summary/new_code?id=NDWX_Authorized) [![Duplicated Lines (%)](https://sonarcloud.io/api/project_badges/measure?project=NDWX_Authorized&metric=duplicated_lines_density)](https://sonarcloud.io/summary/new_code?id=NDWX_Authorized) [![Maintainability Rating](https://sonarcloud.io/api/project_badges/measure?project=NDWX_Authorized&metric=sqale_rating)](https://sonarcloud.io/summary/new_code?id=NDWX_Authorized)
 
