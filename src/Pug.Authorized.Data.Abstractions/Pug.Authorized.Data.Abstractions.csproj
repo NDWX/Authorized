@@ -1,0 +1,36 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>net6.0;net8.0;net10.0</TargetFrameworks>
+        <Nullable>enable</Nullable>
+        <Title>Pug.Authorized.Data.Abstractions</Title>
+        <RootNamespace>Pug.Authorized.Data</RootNamespace>
+        <Company>Pug Computing</Company>
+        <RepositoryType>Git</RepositoryType>
+        <RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
+        <PackagePatchVersion>0</PackagePatchVersion>
+        <PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
+        <License>Apache2.0</License>
+        <PackageTags>Pug.Authorized Authorization Framework Abstractions DataAccess Library</PackageTags>
+        <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
+        <PackageReleaseNotes>Renamed from Pug.Authorized.Data.Common, whose last version is 1.1.0; the namespace is unchanged. A project that also references Pug.Authorized.Data.Common fails to build with error PUGAUTHORIZED001, because the two packages hold the same types. Breaking: IAuthorizedDataStore changed. GetAccessControlEntriesAsync(purpose, scope, subject) lists a subject's entries for every action, the new GetAccessControlEntryDefinitionsForActionAsync returns the definitions for exactly one action, and the new LockObjectAsync locks an object's entries until the transaction ends. Every member must treat a null scope field as an empty string, never as a wildcard. Upgraded Pug.Application.Data.Common to v1.1.1.</PackageReleaseNotes>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Pug.Application.Data.Common" Version="1.1.1" />
+        <PackageReference Include="Pug.Application.Security.Models" Version="3.1.0" />
+        <PackageReference Include="SonarAnalyzer.CSharp" Version="9.19.0.84025">
+            <PrivateAssets>all</PrivateAssets>
+            <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+        </PackageReference>
+    </ItemGroup>
+
+    <ItemGroup>
+      <ProjectReference Include="../Pug.Authorized.Models/Pug.Authorized.Models.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <!-- Stops the build of a project that also references Pug.Authorized.Data.Common; see the file. -->
+      <None Include="buildTransitive/Pug.Authorized.Data.Abstractions.targets" Pack="true" PackagePath="buildTransitive/" />
+    </ItemGroup>
+</Project>

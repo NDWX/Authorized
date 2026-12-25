@@ -5,7 +5,7 @@ description: Use when application code calls Pug.Authorized's IAuthorized, i.e. 
 
 # Calling `IAuthorized`
 
-`IAuthorized` (`Pug.Authorized.Common`, namespace `Pug.Authorized`) is the whole API. How a check is resolved and who may read or write entries is in `authorized-concepts`; registering it is in `authorized-host`.
+`IAuthorized` (`Pug.Authorized.Abstractions`, namespace `Pug.Authorized`) is the whole API. How a check is resolved and who may read or write entries is in `authorized-concepts`; registering it is in `authorized-host`.
 
 Use the overloads that take a `NounQualifier`. Those that take a `DomainObject` are obsolete.
 

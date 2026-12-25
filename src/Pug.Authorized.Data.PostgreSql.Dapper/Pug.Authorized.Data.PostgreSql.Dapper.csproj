@@ -8,23 +8,21 @@
         <Company>Pug Computing</Company>
         <RepositoryType>Git</RepositoryType>
         <RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
-        <AssemblyVersion>1.0.0.0</AssemblyVersion>
-        <FileVersion>1.0.0.0</FileVersion>
-        <PackageVersion>1.0.0</PackageVersion>
+        <PackagePatchVersion>0</PackagePatchVersion>
         <PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
         <License>Apache2.0</License>
         <PackageTags>Pug.Authorized Authorization Framework PostgreSQL Npgsql Dapper DataAccess</PackageTags>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
-        <PackageReleaseNotes>Initial release: PostgreSQL data provider using Dapper.</PackageReleaseNotes>
+        <PackageReleaseNotes>Initial release: PostgreSQL data provider using Dapper. Its version follows the Pug.Authorized family's major and minor version.</PackageReleaseNotes>
         <RootNamespace>Pug.Authorized.Data.PostgreSql.Dapper</RootNamespace>
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="../Pug.Authorized.Data.Common/Pug.Authorized.Data.Common.csproj" />
+        <ProjectReference Include="../Pug.Authorized.Data.Abstractions/Pug.Authorized.Data.Abstractions.csproj" />
     </ItemGroup>
 
     <ItemGroup>
-        <PackageReference Include="Pug.Application.Data" Version="1.4.0" />
+        <PackageReference Include="Pug.Application.Data" Version="1.4.1" />
         <PackageReference Include="Dapper.StrongName" Version="2.1.28" />
         <PackageReference Include="Pug.Application.Security.Models" Version="3.1.0" />
         <PackageReference Include="Npgsql" Version="9.0.5" />

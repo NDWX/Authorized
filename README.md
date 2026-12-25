@@ -50,12 +50,33 @@ Context conditions on individual entries enable attribute-based checks (e.g. "on
 
 | Package | Purpose |
 |---------|---------|
-| `Pug.Authorized.Common` | Core abstractions: `IAuthorized` interface and exception types |
+| `Pug.Authorized.Models` | Data types shared by every package: nouns, scopes, access control entries and permissions |
+| `Pug.Authorized.Abstractions` | Core abstractions: `IAuthorized` interface and exception types. Named `Pug.Authorized.Common` up to version 1.1.0 |
 | `Pug.Authorized` | Framework implementation (`Authorized`, `Options`, `DefaultIdentifierGenerator`) |
 | `Pug.Authorized.DependencyInjection` | `IServiceCollection` extension (`AddAuthorized`) for ASP.NET Core / generic host |
-| `Pug.Authorized.Data.Common` | `IAuthorizedDataStore` abstraction for the persistence layer |
-| `Pug.Authorized.Data.SqlLite` | SQLite-backed `AuthorizationDataStore` implementation |
+| `Pug.Authorized.Data.Abstractions` | `IAuthorizedDataStore` abstraction for the persistence layer. Named `Pug.Authorized.Data.Common` up to version 1.1.0 |
+| `Pug.Authorized.Data.SqlLite` | SQLite-backed `AuthorizationDataStore` implementation, for one process and a local file |
+| `Pug.Authorized.Data.PostgreSql.AdoNet` | PostgreSQL-backed `AuthorizationDataStore` implementation using ADO.NET, for several processes sharing one database |
+| `Pug.Authorized.Data.PostgreSql.Dapper` | The same PostgreSQL store using Dapper, sharing the ADO.NET store's table |
 | `Pug.Authorized.WebApi` | ASP.NET Core Minimal API endpoints for ACL management over HTTP |
+
+## Versioning
+
+Every `Pug.Authorized.*` package shares its major and minor version. **Reference the same major.minor version of every package you use, and the latest patch of each**, for example `2.0.*`:
+
+```xml
+<PackageReference Include="Pug.Authorized.DependencyInjection" Version="2.0.*" />
+<PackageReference Include="Pug.Authorized.Data.PostgreSql.AdoNet" Version="2.0.*" />
+```
+
+| Change | New version |
+|--------|-------------|
+| A bug fix, or a change no host can observe (performance, maintainability), in one package | That package's patch only, for example `Pug.Authorized.Data.SqlLite` 2.0.1; the others keep theirs |
+| A schema change a data store works without, for example an index | That store's patch, with an optional upgrade script |
+| A new public API in any package | The minor version of every package, for example 2.1.0 |
+| A breaking change in any package, or a schema migration a host must run | The major version of every package, for example 3.0.0 |
+
+So any 2.0.x data store works with any 2.0.x `Pug.Authorized`, and a fix to one data store does not make the others publish a release. The shared version is set in `Directory.Build.props`; each package sets its own patch in its project file.
 
 ## Usage
 
@@ -66,6 +87,10 @@ Create the SQLite database before first use:
 ```csharp
 AuthorizationDataStore.Create("authorizations.sqlite");
 ```
+
+A SQLite database created by version 1.1.0 holds its last-update timestamps as text. Run the store's schema version 2 script on it once; it converts them (see `claude/pug-authorized/skills/authorized-upgrade/SKILL.md`).
+
+For PostgreSQL, create the table instead with `Pug.Authorized.Data.PostgreSql.AdoNet.AuthorizationDataStore.CreateSchema(connectionString)` (or the `Pug.Authorized.Data.PostgreSql.Dapper` store's), which does nothing when the table exists. The database itself must already exist.
 
 ### 2. Register services
 
@@ -84,6 +109,10 @@ builder.Services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
         SQLiteFactory.Instance
     )
 );
+
+// or a PostgreSQL data store:
+// builder.Services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
+//     new Pug.Authorized.Data.PostgreSql.AdoNet.AuthorizationDataStore(connectionString));
 
 // Register IAuthorized, and the Authorized class as the same singleton
 builder.Services.AddAuthorized(

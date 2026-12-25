@@ -1,11 +1,26 @@
 ---
 name: authorized-upgrade
-description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized, gets an obsolete warning for Options.ManagementDomain, grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, throws InvalidOperationException from MapAuthorizationApis, or calls the ACL management Web API.
+description: Use when upgrading a host or a custom data store from Pug.Authorized 1.1.0 (or a 0.7.x build) to a later version, or when a host that worked before the upgrade now throws ArgumentException from IAuthorized, gets an obsolete warning for Options.ManagementDomain, grants or denies differently than before, no longer sees a caller's transaction roll back its permission changes, fails to compile against IAuthorizedDataStore, throws InvalidOperationException from MapAuthorizationApis, calls the ACL management Web API, keeps a SQLite database created by 1.1.0, or fails to build with error PUGAUTHORIZED001 because it still references Pug.Authorized.Common or Pug.Authorized.Data.Common.
 ---
 
 # Upgrading from Pug.Authorized 1.1.0
 
 What changed in behaviour, and what a host has to do. The current behaviour is described in `authorized-concepts`.
+
+The release after 1.1.0 is 2.0.0, and from 2.0.0 every `Pug.Authorized.*` package shares its major and minor version. **To do:** upgrade every `Pug.Authorized.*` package to 2.0.0, including `Pug.Authorized.Models` (from 1.0.0), which has no code changes. Later 2.0.x patches can differ between packages: take the latest of each (`authorized-host`).
+
+## Two packages were renamed
+
+| Up to 1.1.0 | From 2.0.0 |
+|---|---|
+| `Pug.Authorized.Common` | `Pug.Authorized.Abstractions` |
+| `Pug.Authorized.Data.Common` | `Pug.Authorized.Data.Abstractions` |
+
+The namespaces did not change (`Pug.Authorized` and `Pug.Authorized.Data`), so no `using` directive changes. `Pug.Authorized.Abstractions` 2.0.0 has no code changes from `Pug.Authorized.Common` 1.1.0; `Pug.Authorized.Data.Abstractions` 2.0.0 has the interface changes described under "Custom `IAuthorizedDataStore` implementations".
+
+The old and new packages hold the same types, so a project must not reference both. The new packages stop such a build with error `PUGAUTHORIZED001`, which names the old package.
+
+**To do:** replace each package reference to an old name with the new name at 2.0.0. If the error remains, another package still brings in the old one, for example a data store built for 1.1.0: run `dotnet nuget why <project> Pug.Authorized.Common` (or `Pug.Authorized.Data.Common`) to find it, then upgrade or remove it.
 
 ## Arguments are now validated
 
@@ -55,7 +70,7 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 
 `DefaultIdentifierGenerator` has a new constructor that takes the IdGen generator id. In 1.1.0 it always used generator id 0, so two processes writing to one database could create the same entry identifier, and the write that received it failed. The parameterless constructor still uses id 0. **To do:** when several processes write entries to one database, pass each process its own generator id, from 0 to 1023.
 
-## Web API (`Pug.Authorized.WebApi` 1.0.0)
+## Web API (`Pug.Authorized.WebApi` 1.0.0 to 2.0.0)
 
 - New routes reach every scope, not only one object: `objects/{domain}/{objectType}`, `objects/{domain}`, `objectTypes/{objectType}` and the base path itself (`authorized-host`).
 - The access control list endpoints (`GET` and `POST .../accessControlLists`) used a dictionary keyed by subject, which System.Text.Json cannot read or write, so they always failed. They now use an array of `{ subject, entries }`.
@@ -66,11 +81,26 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 ## SQLite store
 
 - The store now forces `Enlist=false` and enlists sessions itself. A write begins `IMMEDIATE`, so writers queue; a read begins `DEFERRED`, so reads no longer wait for the write lock. In 1.1.0, every call outside a caller's transaction ran Serializable, which System.Data.SQLite begins `IMMEDIATE`, reads included.
-- 1.1.0 stored the last-update timestamp as text, which reads back as a date in year 0001. New writes store it correctly; an existing entry is corrected the next time its subject's entries at that scope are replaced.
+- 1.1.0 stored the last-update timestamp as text, which reads back as a date in year 0001. New writes store it correctly. Schema version 2 of the store converts the text already stored. **To do:** on a database created by 1.1.0, run the version 2 script once, before or after deploying the new version:
+
+  ```csharp
+  AuthorizationDataStore store = new( connectionString, SQLiteFactory.Instance );
+
+  using SQLiteConnection connection = new( connectionString );
+  connection.Open();
+
+  foreach( SchemaUpgradeScript script in store.GetSchemaUpgradeScripts( 1 ) )   // the scripts after version 1
+  {
+      using SQLiteCommand command = new( script.UpgradeScript.Script, connection );
+      command.ExecuteNonQuery();
+  }
+  ```
+
+  The script changes only text values, so running it again, or on a database created by the new version, changes nothing. It has no rollback script: 1.1.0 reads the converted values correctly. Without it, an entry is corrected only the next time its subject's entries at that scope are replaced.
 
 ## Custom `IAuthorizedDataStore` implementations
 
-The interface changed, so a store written for 1.1.0 does not compile:
+The interface changed, so a store written for 1.1.0 does not compile. It is now in `Pug.Authorized.Data.Abstractions` instead of `Pug.Authorized.Data.Common`; see "Two packages were renamed".
 
 - `GetAccessControlEntriesAsync(purpose, scope, subject)` lists a subject's entries for every action. Permission checks use the new `GetAccessControlEntryDefinitionsForActionAsync(purpose, scope, subject, action)`, which returns the definitions for exactly one action.
 - New `LockObjectAsync(scope)`: lock exactly that scope until the transaction ends, or do nothing if your writes already exclude each other.

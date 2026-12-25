@@ -1,0 +1,23 @@
+<Project>
+
+	<!--
+	Shipped in the Pug.Authorized.Data.Abstractions package, under buildTransitive, so NuGet imports it into every project that references the
+	package, directly or through another package.
+
+	Pug.Authorized.Data.Common was renamed Pug.Authorized.Data.Abstractions in version 2.0.0. Both hold the same types in the same namespaces, so a project that
+	references both gets ambiguous-type errors (CS0433) when it compiles, or type mismatches when it runs. This
+	target stops the build with an explanation instead. It runs after the assembly references are resolved, so it
+	catches Pug.Authorized.Data.Common however it arrived: a package reference of the project's own, one brought in by another package (such
+	as a data store built for version 1.1.0), or a direct reference to the assembly.
+	-->
+	<Target Name="PugAuthorizedRejectRenamedDataCommonPackage" AfterTargets="ResolveAssemblyReferences">
+		<ItemGroup>
+			<_PugAuthorizedRejectRenamedDataCommonPackageReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'Pug.Authorized.Data.Common'" />
+		</ItemGroup>
+
+		<Error Condition="'@(_PugAuthorizedRejectRenamedDataCommonPackageReference)' != ''"
+			   Code="PUGAUTHORIZED001"
+			   Text="This project references Pug.Authorized.Data.Common, which was renamed Pug.Authorized.Data.Abstractions in version 2.0.0, and the two cannot be used together. Remove the reference to Pug.Authorized.Data.Common, or upgrade the package that brings it in to a version built on Pug.Authorized.Data.Abstractions. To find that package, run: dotnet nuget why $(MSBuildProjectFullPath) Pug.Authorized.Data.Common" />
+	</Target>
+
+</Project>

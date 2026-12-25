@@ -1,0 +1,21 @@
+<Project>
+
+	<!--
+	Versioning of the Pug.Authorized packages.
+
+	Every package shares the major and minor version below: it names the contract between the packages (their public
+	API, the IAuthorizedDataStore interface and documented behaviour), so any 2.0.x data store works with any 2.0.x
+	Pug.Authorized. Each packable project sets only its own patch number, in PackagePatchVersion, and
+	Directory.Build.targets builds the package and assembly versions from the two.
+
+	- A bug fix, or a change no host can observe (performance, maintainability), raises the patch number of the
+	  changed package only.
+	- A new public API in any package raises the minor version here, and every PackagePatchVersion goes back to 0.
+	- A breaking change in any package, or a schema migration a host must run, raises the major version here, and
+	  every PackagePatchVersion goes back to 0.
+	-->
+	<PropertyGroup>
+		<PugAuthorizedVersion>2.0</PugAuthorizedVersion>
+	</PropertyGroup>
+
+</Project>

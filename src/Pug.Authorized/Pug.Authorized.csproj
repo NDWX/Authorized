@@ -8,19 +8,17 @@
 		<Company>Pug Computing</Company>
 		<RepositoryType>Git</RepositoryType>
 		<RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
-		<AssemblyVersion>1.1.0.0</AssemblyVersion>
-		<FileVersion>1.1.0.0</FileVersion>
-		<PackageVersion>1.1.0</PackageVersion>
+		<PackagePatchVersion>0</PackagePatchVersion>
 		<PackageTags>Pug.Authorized Authorization Framework Implementation</PackageTags>
 		<PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
 		<License>Apache2.0</License>
 		<PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
-		<PackageReleaseNotes>Upgraded Pug.Authorized.Common from to v1.1.0.</PackageReleaseNotes>
+		<PackageReleaseNotes>Breaking: arguments are now validated, and a scope with an identifier needs a domain and a type. Permission checks also consider the type in every domain, and the domain-wide step matches only entries stored for the whole domain. A denial for the subject or any role wins in every IsAuthorizedAsync overload, and the effectiveRoles overload uses the roles passed in as given. Each call runs in a transaction of its own instead of joining the caller's. Options.ManagementDomain is obsolete. New: a NounQualifier effectiveRoles overload, and a DefaultIdentifierGenerator constructor that takes the generator id. Upgraded Pug.Application.Data to v1.4.1, whose package declares the Pug.Application.Data.Models version its assembly needs; with v1.4.0 a host failed to load Pug.Application.Data.Models 1.1.0.</PackageReleaseNotes>
 	</PropertyGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="../Pug.Authorized.Common/Pug.Authorized.Common.csproj" />
-	  <ProjectReference Include="../Pug.Authorized.Data.Common/Pug.Authorized.Data.Common.csproj" />
+	  <ProjectReference Include="../Pug.Authorized.Abstractions/Pug.Authorized.Abstractions.csproj" />
+	  <ProjectReference Include="../Pug.Authorized.Data.Abstractions/Pug.Authorized.Data.Abstractions.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -40,7 +38,7 @@
 
 	<ItemGroup>
 	  <PackageReference Include="IdGen" Version="3.0.3" />
-	  <PackageReference Include="Pug.Application.Data" Version="1.4.0" />
+	  <PackageReference Include="Pug.Application.Data" Version="1.4.1" />
 	  <PackageReference Include="SonarAnalyzer.CSharp" Version="9.19.0.84025">
 	    <PrivateAssets>all</PrivateAssets>
 	    <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>

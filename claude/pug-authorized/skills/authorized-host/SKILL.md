@@ -12,16 +12,18 @@ For what the options mean, see `authorized-concepts`. For calling it, see `autho
 | Package | For |
 |---|---|
 | `Pug.Authorized.Models` | `Noun`, `Permissions`, `AccessControlEntryDefinition`, `AccessControlEntry`, `AccessControlContextEntry`, `AccessControlContextMatchType` (namespace `Pug.Authorized`) |
-| `Pug.Authorized.Common` | `IAuthorized`, `DuplicateIdentifierException` |
+| `Pug.Authorized.Abstractions` | `IAuthorized`, `DuplicateIdentifierException`. Named `Pug.Authorized.Common` up to 1.1.0 |
 | `Pug.Authorized` | `Authorized`, `Options`, `AdministrativeActionGrantees`, `AdministrativeActions`, `SubjectTypes`, `DefaultIdentifierGenerator` |
 | `Pug.Authorized.DependencyInjection` | `AddAuthorized` (namespace `Pug.Authorized.DependencyInjection`) |
-| `Pug.Authorized.Data.Common` | `IAuthorizedDataStore` (namespace `Pug.Authorized.Data`), for a custom data store |
+| `Pug.Authorized.Data.Abstractions` | `IAuthorizedDataStore` (namespace `Pug.Authorized.Data`), for a custom data store. Named `Pug.Authorized.Data.Common` up to 1.1.0 |
 | `Pug.Authorized.Data.SqlLite` | SQLite store, on System.Data.SQLite. Namespace **`Pug.Authorize.Data.SqlLite`** (no "d") |
 | `Pug.Authorized.Data.PostgreSql.AdoNet` | PostgreSQL store on Npgsql, ADO.NET only |
 | `Pug.Authorized.Data.PostgreSql.Dapper` | PostgreSQL store on Npgsql and Dapper |
 | `Pug.Authorized.WebApi` | ACL management endpoints (namespace `Pug.Authorized.Rest`) |
 
-`NounQualifier`, `NotAuthorized`, `IPrincipalIdentityAccessor` and `IPrincipalRoleProvider` come from `Pug.Application.Security` (`using Pug.Application.Security;`), and `IApplicationData<T>` from `Pug.Application.Data`. The libraries target `net6.0`, `net8.0` and `net10.0`. Keep every `Pug.Authorized.*` package at one version.
+`NounQualifier`, `NotAuthorized`, `IPrincipalIdentityAccessor` and `IPrincipalRoleProvider` come from `Pug.Application.Security` (`using Pug.Application.Security;`), and `IApplicationData<T>` from `Pug.Application.Data`. The libraries target `net6.0`, `net8.0` and `net10.0`.
+
+Every `Pug.Authorized.*` package shares its major and minor version. **Reference the same major.minor version of every `Pug.Authorized.*` package, and the latest patch of each**, for example `2.0.*`. The major and minor version names the contract between the packages, so any 2.0.x data store works with any 2.0.x `Pug.Authorized`. A patch is a package's own: a bug fix, or a change no host can observe, raises the patch of the changed package only, so packages of one major.minor can have different patch numbers.
 
 ## Choosing a data store
 
@@ -46,6 +48,8 @@ services.AddSingleton<IApplicationData<IAuthorizedDataStore>>(
 ```
 
 The store always sets `Enlist=false` on the connection string and enlists each session in the ambient transaction itself, beginning a write as `IMMEDIATE` and a read as `DEFERRED`. Do not rely on System.Data.SQLite's own enlistment.
+
+`GetSchemaUpgradeScripts()` returns version 1, which creates the table as `Create` does, and version 2, which converts the text last-update timestamps a 1.1.0 database holds and changes nothing on any other database. A host with its own migration tooling can run them instead of calling `Create`; a host upgrading a 1.1.0 database runs `GetSchemaUpgradeScripts( 1 )` once (`authorized-upgrade`).
 
 ### PostgreSQL (11 or later)
 
