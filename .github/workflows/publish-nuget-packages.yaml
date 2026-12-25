@@ -1,17 +1,19 @@
-name: main - build and NuGet publish
-
+name: Publish NuGet packages
 on:
   push:
-    branches:
-      - main
+    tags:
+      - release-*
 
 env:
   BuildConfiguration: release
+  Solution: Pug.Authorized.sln
   ModelsProject: src/Pug.Authorized.Models/Pug.Authorized.Models.csproj
-  CommonProject: src/Pug.Authorized.Common/Pug.Authorized.Common.csproj
+  AbstractionsProject: src/Pug.Authorized.Abstractions/Pug.Authorized.Abstractions.csproj
   MainProject: src/Pug.Authorized/Pug.Authorized.csproj
-  DataCommonProject: src/Pug.Authorized.Data.Common/Pug.Authorized.Data.Common.csproj
+  DataAbstractionsProject: src/Pug.Authorized.Data.Abstractions/Pug.Authorized.Data.Abstractions.csproj
   SqlLiteDataProject: src/Pug.Authorized.Data.SqlLite/Pug.Authorized.Data.SqlLite.csproj
+  PostgreSqlAdoNetDataProject: src/Pug.Authorized.Data.PostgreSql.AdoNet/Pug.Authorized.Data.PostgreSql.AdoNet.csproj
+  PostgreSqlDapperDataProject: src/Pug.Authorized.Data.PostgreSql.Dapper/Pug.Authorized.Data.PostgreSql.Dapper.csproj
   DependencyInjectionProject: src/Pug.Authorized.DependencyInjection/Pug.Authorized.DependencyInjection.csproj
   WebApiProject: src/Pug.Authorized.WebApi/Pug.Authorized.WebApi.csproj
   PackagesBaseFolder: packages
@@ -20,12 +22,9 @@ jobs:
   build:
     name: Build and publish NuGet packages
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # to push the <PackageId>.<PackageVersion> tags after publishing
     steps:
-      - name: Set up JDK 17
-        uses: actions/setup-java@v3
-        with:
-          java-version: 17
-          distribution: 'zulu' # Alternative distribution options are available.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
@@ -34,34 +33,31 @@ jobs:
       # Authenticates packages to push to GPR
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: '8' # SDK Version to use.
+          dotnet-version: '10.0.*' # SDK Version to use; every packable project also targets net10.0.
           source-url: https://nuget.pkg.github.com/Authorized/index.json
         env:
           NUGET_AUTH_TOKEN: ${{secrets.GITHUB_TOKEN}}
 
-      - name: SonarCloud Scan
-        run: |
-          dotnet tool install --global dotnet-sonarscanner
-          dotnet sonarscanner begin /o:ndwx /k:NDWX_Authorized /d:sonar.token=${{secrets.SONAR_TOKEN}}  /d:sonar.host.url=https://sonarcloud.io  /d:sonar.cs.opencover.reportsPaths=**/coverage.opencover.xml
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
-          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      # Every packable project, for the version check before publishing and the package tags after it.
+      - name: List packable projects
+        run: echo "PackableProjects=${{env.ModelsProject}} ${{env.AbstractionsProject}} ${{env.DataAbstractionsProject}} ${{env.SqlLiteDataProject}} ${{env.PostgreSqlAdoNetDataProject}} ${{env.PostgreSqlDapperDataProject}} ${{env.MainProject}} ${{env.DependencyInjectionProject}} ${{env.WebApiProject}}" >> "$GITHUB_ENV"
+
+      # Fails before anything is published if a package changed since its current version was released: the pushes
+      # below use --skip-duplicate, which would otherwise skip that package without an error.
+      - name: Check that every changed package has a new version
+        run: .github/scripts/check-package-versions.sh $PackableProjects
 
       - name: Restore NuGet packages
         run: dotnet restore ${{env.Solution}}
 
-      - name: Build Main project
-        run: dotnet build --nologo --no-restore --configuration ${{env.BuildConfiguration}} ${{env.MainProject}}
+      # Builds every project, and runs every test project before anything is published: the business-logic tests
+      # and one project per data provider. The PostgreSQL providers' tests start a PostgreSQL container, which needs
+      # the runner's Docker.
+      - name: Build solution
+        run: dotnet build --nologo --no-restore --configuration ${{env.BuildConfiguration}} ${{env.Solution}}
 
       - name: Run tests
-        run: |
-          dotnet build --nologo --no-restore src/Pug.Authorized.Tests/Pug.Authorized.Tests.csproj
-          dotnet test --nologo src/Pug.Authorized.Tests/Pug.Authorized.Tests.csproj --no-build --no-restore --verbosity normal -p:CollectCoverage=true -p:CoverletOutputFormat=opencover
-
-      - name: End Sonar scan
-        run: dotnet sonarscanner end /d:sonar.token=${{ secrets.SONAR_TOKEN }}
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
+        run: dotnet test --nologo ${{env.Solution}} --no-build --no-restore --configuration ${{env.BuildConfiguration}} --verbosity normal
 
       - name: Create packages base folder
         run: mkdir packages
@@ -75,19 +71,19 @@ jobs:
       - name: Clear packages folder
         run: rm packages/*.nupkg
 
-      - name: Pack Common project
-        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.CommonProject}}
+      - name: Pack Abstractions project
+        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.AbstractionsProject}}
 
-      - name: Publish Common NuGet package to NuGet.org
+      - name: Publish Abstractions NuGet package to NuGet.org
         run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Clear packages folder
         run: rm packages/*.nupkg
 
-      - name: Pack DataCommonProject project
-        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.DataCommonProject}}
+      - name: Pack Data Abstractions project
+        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.DataAbstractionsProject}}
 
-      - name: Publish DataCommon NuGet package to NuGet.org
+      - name: Publish Data Abstractions NuGet package to NuGet.org
         run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Clear packages folder
@@ -97,6 +93,24 @@ jobs:
         run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.SqlLiteDataProject}}
 
       - name: Publish Sqlite  NuGet package to NuGet.org
+        run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Clear packages folder
+        run: rm packages/*.nupkg
+
+      - name: Pack PostgreSql ADO.NET project
+        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.PostgreSqlAdoNetDataProject}}
+
+      - name: Publish PostgreSql ADO.NET NuGet package to NuGet.org
+        run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
+
+      - name: Clear packages folder
+        run: rm packages/*.nupkg
+
+      - name: Pack PostgreSql Dapper project
+        run: dotnet pack --output ${{env.PackagesBaseFolder}} --nologo --configuration ${{env.BuildConfiguration}} ${{env.PostgreSqlDapperDataProject}}
+
+      - name: Publish PostgreSql Dapper NuGet package to NuGet.org
         run: dotnet nuget push ${{env.PackagesBaseFolder}}/*.nupkg --api-key ${{secrets.NUGET_APIKEY}} --source https://api.nuget.org/v3/index.json --skip-duplicate
 
       - name: Clear packages folder
@@ -128,3 +142,7 @@ jobs:
 
       - name: Clear packages folder
         run: rm packages/*.nupkg
+
+      # Marks each newly published version, which the version check in a later release compares against.
+      - name: Tag the published package versions
+        run: .github/scripts/tag-package-versions.sh $PackableProjects

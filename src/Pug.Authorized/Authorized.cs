@@ -3,11 +3,48 @@ using Pug.Application.Data;
 using Pug.Application.Security;
 using Pug.Effable;
 using Pug.Lang;
+using System.Transactions;
 
 namespace Pug.Authorized;
 
 public class Authorized : IAuthorized
 {
+	// Every call to the data store is a unit of work of its own, run in a TransactionScope by Pug.Application.Data's
+	// ExecuteAsync or PerformAsync, as Pug.Schedula's UnitsOfWork does:
+	// - Each runs in a new transaction (RequiresNew), never in one the caller already has open. Joining it
+	//   (Required) would throw whenever the caller's isolation level differs from the one requested here, as it
+	//   does for a TransactionScope created with default options, which is Serializable. The cost is that a
+	//   caller's own rollback does not undo changes made through these calls: each commits on its own.
+	// - Reads run at Repeatable Read, so every query of one read, such as a permission check widening through
+	//   scopes, sees the same snapshot. A read-only transaction never fails at that level.
+	// - Writes run at Read Committed. Under Serializable, PostgreSQL would fail one of two concurrent replacements
+	//   of the same entries with a serialization error (SQLSTATE 40001), which the caller would have to retry.
+	//   Read Committed alone does not keep the two apart either: neither sees the rows the other inserts, so the
+	//   later one would fail on the unique constraint on (scope, subject, action), or, when they replace
+	//   different actions, leave both sets of entries. Every write therefore first takes the data store's lock on
+	//   the object it changes (IAuthorizedDataStore.LockObjectAsync), so writes to one object run one after the
+	//   other and each reads what the previous one committed.
+	// - The permission check before a write runs as a read of its own, outside the write and without the lock,
+	//   so that permission checks never queue behind writes. It can therefore use entries that a write to the
+	//   same object replaces between the check and this write; that brief window is accepted.
+	// A SQLite store enlists itself and chooses its own locking from the level: a read begins DEFERRED and a write
+	// IMMEDIATE (see the SQLite provider's AuthorizationDataSession).
+	// The timeout is the one a TransactionScope gets when no options are given; a zero timeout would mean the
+	// maximum instead.
+	private const TransactionScopeOption UnitOfWorkScope = TransactionScopeOption.RequiresNew;
+
+	private static readonly TransactionOptions ReadOptions = new ()
+	{
+		IsolationLevel = IsolationLevel.RepeatableRead,
+		Timeout = TransactionManager.DefaultTimeout
+	};
+
+	private static readonly TransactionOptions WriteOptions = new ()
+	{
+		IsolationLevel = IsolationLevel.ReadCommitted,
+		Timeout = TransactionManager.DefaultTimeout
+	};
+
 	private readonly IApplicationData<IAuthorizedDataStore> _dataStoreProvider;
 	private readonly Options _options;
 	private readonly IdentifierGenerator _identifierGenerator;
@@ -21,12 +58,13 @@ public class Authorized : IAuthorized
 	{
 		_dataStoreProvider = dataStoreProvider ?? throw new ArgumentNullException( nameof(dataStoreProvider) );
 		_options = options ?? throw new ArgumentNullException( nameof(options) );
+
 		_identifierGenerator = identifierGenerator;
 		_sessionUserIdentityAccessor = sessionUserIdentityAccessor ??
 										throw new ArgumentNullException( nameof(sessionUserIdentityAccessor) );
 		_principalRoleProvider = principalRoleProvider ?? throw new ArgumentNullException( nameof(principalRoleProvider) );
 	}
-	
+
 	public Authorized( Options options, IdentifierGenerator identifierGenerator,
 						ISessionUserIdentityAccessor sessionUserIdentityAccessor,
 						IUserRoleProvider userRoleProvider,
@@ -34,6 +72,19 @@ public class Authorized : IAuthorized
 	: this( options, identifierGenerator, sessionUserIdentityAccessor, new UserRoleProviderAdapter( userRoleProvider ), dataStoreProvider)
 	{
 	}
+
+	// Runs a read that returns a result as a unit of work; see ReadOptions.
+	private Task<TResult> ReadAsync<TContext, TResult>( Func<IAuthorizedDataStore, TContext, Task<TResult>> read,
+														TContext context ) =>
+		_dataStoreProvider.ExecuteAsync( read, context, UnitOfWorkScope, ReadOptions );
+
+	// Runs a read that returns nothing, such as a permission check that throws when denied, as a unit of work.
+	private Task ReadAsync<TContext>( Func<IAuthorizedDataStore, TContext, Task> read, TContext context ) =>
+		_dataStoreProvider.PerformAsync( read, context, UnitOfWorkScope, ReadOptions );
+
+	// Runs a write as a unit of work; see WriteOptions.
+	private Task WriteAsync<TContext>( Func<IAuthorizedDataStore, TContext, Task> write, TContext context ) =>
+		_dataStoreProvider.PerformAsync( write, context, UnitOfWorkScope, WriteOptions );
 
 	private bool UserIsAdministrator()
 	{
@@ -69,18 +120,17 @@ public class Authorized : IAuthorized
 																IDictionary<string, IEnumerable<string>> context,
 																IAuthorizedDataStore dataStore )
 	{
-		// get object access control entries
-		IEnumerable<AccessControlEntry> accessControlEntries =
-			await dataStore.GetAccessControlEntriesAsync( purpose, @object, subject, action )
+		// get the definitions of the entries for exactly this action at exactly this scope
+		IEnumerable<AccessControlEntryDefinition> accessControlEntryDefinitions =
+			await dataStore.GetAccessControlEntryDefinitionsForActionAsync( purpose, @object, subject, action )
 							.ConfigureAwait( false );
 
-		if( !( accessControlEntries?.Any() ?? false ) )
+		if( !( accessControlEntryDefinitions?.Any() ?? false ) )
 			return Permissions.None;
 
 		Permissions permissions = Permissions.None;
 
-		foreach( AccessControlEntryDefinition accessControlEntryDefinition in
-				accessControlEntries.Select( x => x.Definition ) )
+		foreach( AccessControlEntryDefinition accessControlEntryDefinition in accessControlEntryDefinitions )
 		{
 			bool contextMatched =
 				accessControlEntryDefinition.Context.All(
@@ -102,191 +152,161 @@ public class Authorized : IAuthorized
 	}
 
 	/// <summary>
-	/// Get effective <paramref name="action"/> permission granted to <paramref name="subject"/> for:
-	/// <list type="bullet">
-	///		<item>
-	///			<term>Specified <paramref name="object"/>: </term>
-	///			<description>If specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
-	///		<item>
-	///			<term>Specified <paramref name="object"/> type: </term>
-	///			<description>If no specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
-	/// </list>
-	///
+	/// Gets the permission <paramref name="subject"/> itself has for <paramref name="action"/> on
+	/// <paramref name="object"/>, without its roles.
 	/// </summary>
-	/// <param name="subject"></param>
-	/// <param name="action"></param>
-	/// <param name="object"></param>
-	/// <param name="context"></param>
-	/// <param name="purpose"></param>
-	/// <param name="dataSession"></param>
-	/// <returns>
-	/// <list type="bullet">
-	///		<listheader>
-	///			<term>Permission for</term>
-	///			<description>Condition</description>
-	///		</listheader>
-	///		<item>
-	///			<term>Specified <paramref name="object"/>: </term>
-	///			<description>If specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
-	///		<item>
-	///			<term>Specified <paramref name="object"/> type: </term>
-	///			<description>If no specific permission has been granted to user for <paramref name="object"/></description>
-	///		</item>
+	/// <remarks>
+	/// Looks through these scopes in order, and the first one that has a permission for the action decides,
+	/// whether it allows or denies:
+	/// <list type="number">
+	///		<item><description>the object itself: (domain, type, identifier);</description></item>
+	///		<item><description>every object of the type in the domain: (domain, type, empty), if the object has an identifier;</description></item>
+	///		<item><description>every object in the domain: (domain, empty, empty), if the object has a type;</description></item>
+	///		<item><description>every object of the type in every domain: (empty, type, empty), if the object has a domain and a type;</description></item>
+	///		<item><description>every object in every domain: (empty, empty, empty), if the object has a domain.</description></item>
 	/// </list>
-	/// </returns>
-	private static async Task<Permissions> GetEffectivePermissionAsync( Noun subject, string action, NounQualifier @object,
-																		IDictionary<string, IEnumerable<string>> context,
-																		string purpose,
-																		IAuthorizedDataStore dataSession )
+	/// So an entry in the object's own domain always overrides an entry for every domain. Within one scope a
+	/// denial overrides a grant (see <see cref="GetPermissionAsync"/>).
+	/// </remarks>
+	/// <returns>The permission found, or <see cref="Permissions.None"/> if no scope has one.</returns>
+	private static async Task<Permissions> GetEffectivePermissionAsync(Noun subject, string action,
+		NounQualifier @object,
+		IDictionary<string, IEnumerable<string>> context,
+		string purpose,
+		IAuthorizedDataStore dataSession)
 	{
 		// check authorization for specified parameters
 		Permissions permissions =
-			await GetPermissionAsync( subject, action, purpose, @object, context, dataSession )
-				.ConfigureAwait( false );
+			await GetPermissionAsync(subject, action, purpose, @object, context, dataSession)
+				.ConfigureAwait(false);
 
-		if( permissions != Permissions.None )
+		if (permissions != Permissions.None)
 			return permissions;
 
-		// check permission for 'action' against entire object 'type' rather than specific object
-		if( @object != null && !string.IsNullOrWhiteSpace( @object.Type ) )
+		if (!string.IsNullOrWhiteSpace(@object.Identifier))
 		{
+			// check permission for 'action' against entire object 'type' rather than specific object
 			// check authorization for object type
-			if( !string.IsNullOrWhiteSpace( @object.Identifier ) )
-			{
-				permissions =
-					await GetPermissionAsync(
-							subject,
-							action,
-							purpose,
-							@object with
-							{
-								 Identifier = string.Empty
-							},
-							context,
-							dataSession
-						)
-						.ConfigureAwait( false );
+			permissions =
+				await GetPermissionAsync(
+						subject,
+						action,
+						purpose,
+						@object with
+						{
+							Identifier = string.Empty
+						},
+						context,
+						dataSession
+					)
+					.ConfigureAwait(false);
 
-				if( permissions != Permissions.None )
-					return permissions;
-			}
+			if (permissions != Permissions.None)
+				return permissions;
+		}
 
+		if (!string.IsNullOrWhiteSpace(@object.Type))
+		{
 			// check authorization for action
 			permissions =
 				await GetPermissionAsync(
 						subject,
 						action,
 						purpose,
-						@object with { Type = null, Identifier = null },
+						@object with { Type = string.Empty, Identifier = string.Empty },
 						context,
 						dataSession
 					)
-					.ConfigureAwait( false );
+					.ConfigureAwait(false);
 
-			if( permissions != Permissions.None )
+			if (permissions != Permissions.None)
 				return permissions;
-
 		}
 
-		return Permissions.None;
-	}
-
-	/// <summary>
-	/// Determine accumulated effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to <paramref name="roles"/>
-	/// </summary>
-	/// <param name="roles"></param>
-	/// <param name="action"></param>
-	/// <param name="object"></param>
-	/// <param name="context"></param>
-	/// <param name="purpose"></param>
-	/// <param name="dataStore"></param>
-	/// <returns>
-	/// Accumulated effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to <paramref name="roles"/>
-	/// </returns>
-	private async Task<Permissions> GetEffectivePermissionAsync( IEnumerable<string> roles, string action,
-																NounQualifier @object,
-																IDictionary<string, IEnumerable<string>> context,
-																string purpose, IAuthorizedDataStore dataStore )
-	{
-		Permissions permissions = Permissions.None;
-
-		Permissions effectivePermissions = permissions;
-
-		// check authorization for each role
-		foreach( string role in roles )
+		if (!string.IsNullOrWhiteSpace(@object.Domain) && !string.IsNullOrWhiteSpace(@object.Type))
 		{
-			permissions = await GetEffectivePermissionAsync(
-								new Noun() { Identifier = role, Type = SubjectTypes.Group },
-								action,
-								@object,
-								context,
-								purpose,
-								dataStore
-							)
-							.ConfigureAwait( false );
+			// check authorization for every object of the type, in every domain: such entries are stored
+			// with an empty domain and identifier. There is no step for one object in every domain: an
+			// object belongs to one domain, so a scope with an identifier but no domain is rejected.
+			permissions =
+				await GetPermissionAsync(
+						subject,
+						action,
+						purpose,
+						new NounQualifier { Domain = string.Empty, Type = @object.Type, Identifier = string.Empty },
+						context,
+						dataSession
+					)
+					.ConfigureAwait(false);
 
-			if( permissions == Permissions.Denied )
-				return Permissions.Denied;
-
-			effectivePermissions |= permissions;
+			if (permissions != Permissions.None)
+				return permissions;
 		}
 
-		return effectivePermissions;
+		if (!string.IsNullOrWhiteSpace(@object.Domain))
+		{
+			// check authorization for action in all domains: entries for every domain are stored with
+			// empty domain, type and identifier
+			permissions =
+				await GetPermissionAsync(
+						subject,
+						action,
+						purpose,
+						new NounQualifier { Domain = string.Empty, Type = string.Empty, Identifier = string.Empty },
+						context,
+						dataSession
+					)
+					.ConfigureAwait(false);
+		}
+
+		return permissions;
 	}
 
 	/// <summary>
-	/// Determine effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to either <paramref name="subject" /> or it's effective <paramref name="effectiveRoles"/>
+	/// Resolves the permission of <paramref name="subject"/> and of each of <paramref name="roles"/> for
+	/// <paramref name="action"/> on <paramref name="object"/>, each through the scopes in the order
+	/// <see cref="GetEffectivePermissionAsync(Noun,string,NounQualifier,IDictionary{string,IEnumerable{string}},string,IAuthorizedDataStore)"/>
+	/// gives, and combines them.
 	/// </summary>
-	/// <param name="subject"></param>
-	/// <param name="effectiveRoles"></param>
-	/// <param name="action"></param>
-	/// <param name="object"></param>
-	/// <param name="context"></param>
-	/// <param name="purpose"></param>
-	/// <param name="dataSession"></param>
 	/// <returns>
-	/// Accumulated effective <paramref name="action"/> permission for <paramref name="action"/> on <paramref name="object"/> granted to <paramref name="effectiveRoles"/>
+	/// <see cref="Permissions.Denied"/> if the subject or any role is denied, even when another is allowed;
+	/// otherwise <see cref="Permissions.Allowed"/> if the subject or any role is allowed; otherwise
+	/// <see cref="Permissions.None"/>.
 	/// </returns>
-	private async Task<Permissions> GetEffectivePermissionAsync( Noun subject, IEnumerable<string> effectiveRoles,
+	/// <remarks>
+	/// The roles are evaluated as <see cref="SubjectTypes.Group"/> subjects. The callers decide which roles count:
+	/// this method does not ask the role provider.
+	/// </remarks>
+	private async Task<Permissions> GetEffectivePermissionAsync( Noun subject, IEnumerable<string> roles,
 																string action,
 																NounQualifier @object,
 																IDictionary<string, IEnumerable<string>> context,
 																string purpose, IAuthorizedDataStore dataSession )
 	{
-		// check authorization for user
-		Permissions permissions = 
+		Permissions effectivePermissions =
 			await GetEffectivePermissionAsync( subject, action, @object, context, purpose, dataSession )
 				.ConfigureAwait( false );
 
-		if( permissions == Permissions.Denied )
+		// A denial decides, so there is no need to look further once one is found.
+		if( ( effectivePermissions & Permissions.Denied ) == Permissions.Denied )
 			return Permissions.Denied;
 
-		if (subject.Type == SubjectTypes.Group && !effectiveRoles.Any() )
-			return permissions;
+		foreach( string role in roles )
+		{
+			Permissions rolePermissions = await GetEffectivePermissionAsync(
+											new Noun { Identifier = role, Type = SubjectTypes.Group },
+											action,
+											@object,
+											context,
+											purpose,
+											dataSession
+										).ConfigureAwait( false );
 
-		Permissions effectivePermissions = permissions;
+			if( ( rolePermissions & Permissions.Denied ) == Permissions.Denied )
+				return Permissions.Denied;
 
-        // Evaluate effective roles authorization
-        effectivePermissions |=
-            await GetEffectivePermissionAsync(effectiveRoles, action, @object, context, purpose, dataSession)
-				.ConfigureAwait( false );
-
-        if (effectivePermissions == Permissions.Denied || subject.Type == SubjectTypes.Group || 
-			@object.Domain == _options.ManagementDomain)
-            return effectivePermissions;
-
-        IEnumerable<string> roles =
-			await _principalRoleProvider.GetPrincipalRolesAsync( subject.Identifier ).ConfigureAwait( false );
-
-		if( !roles.Any() )
-			return effectivePermissions;
-
-		effectivePermissions |=
-			await GetEffectivePermissionAsync( roles, action, @object, context, purpose, dataSession )
-				.ConfigureAwait( false );
+			effectivePermissions |= rolePermissions;
+		}
 
 		return effectivePermissions;
 	}
@@ -295,7 +315,7 @@ public class Authorized : IAuthorized
 												Dictionary<string, IEnumerable<string>> authorizationContext,
 												Noun authorizationSubject )
 	{
-		return _dataStoreProvider.PerformAsync(
+		return ReadAsync(
 			async ( dataSession, ctx ) =>
 			{
 				bool allowed = false;
@@ -345,7 +365,7 @@ public class Authorized : IAuthorized
 		};
 
 		if( subject is null ) return authorizationContext;
-		
+
 		authorizationContext[AdministrativeAccessControlContextKeys.SubjectType] = new[] { subject.Type };
 		authorizationContext[AdministrativeAccessControlContextKeys.SubjectIdentifier] =
 			new[] { subject.Identifier };
@@ -361,14 +381,14 @@ public class Authorized : IAuthorized
 
 	public async Task<Permissions> IsAuthorizedAsync( Noun subject, string action, NounQualifier @object, IDictionary<string, IEnumerable<string>> context, string purpose )
 	{
-		Validate( purpose, @object, false, false, subject );
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
 
 		action.Validate();
 
 		IEnumerable<string> effectiveRoles = await _principalRoleProvider.GetPrincipalRolesAsync(subject.Identifier)
 																		.ConfigureAwait( false );
 
-		return await _dataStoreProvider.ExecuteAsync(
+		return await ReadAsync(
 					async ( dataSession, ctx ) =>
 					{
 						Permissions effectivePermission =
@@ -386,40 +406,61 @@ public class Authorized : IAuthorized
 				).ConfigureAwait( false );
 	}
 
+	[Obsolete( "Use overload with NounQualifier for @object instead" )]
 	public Task<Permissions> IsAuthorizedAsync( Noun subject, IEnumerable<string> effectiveRoles, string action,
 												DomainObject @object,
 												IDictionary<string, IEnumerable<string>> context, string purpose )
 	{
-		Validate( purpose, @object.ToNounQualifier(), false, false, subject );
+		return IsAuthorizedAsync( subject, effectiveRoles, action, @object.ToNounQualifier(), context, purpose );
+	}
+
+	/// <summary>
+	/// Checks whether <paramref name="subject"/> is allowed <paramref name="action"/> on <paramref name="object"/>,
+	/// counting <paramref name="effectiveRoles"/> as the subject's roles.
+	/// </summary>
+	/// <remarks>
+	/// <paramref name="effectiveRoles"/> are used as given: the role provider is not asked, so a role counts only if
+	/// the caller passes it. As in
+	/// <see cref="IAuthorized.IsAuthorizedAsync(Noun,string,NounQualifier,IDictionary{string,IEnumerable{string}},string)"/>,
+	/// a denial for the subject or for any role gives <see cref="Permissions.Denied"/>.
+	/// </remarks>
+	/// <returns><see cref="Permissions.Allowed"/> or <see cref="Permissions.Denied"/>; never <see cref="Permissions.None"/>.</returns>
+	public async Task<Permissions> IsAuthorizedAsync( Noun subject, IEnumerable<string> effectiveRoles, string action,
+													NounQualifier @object,
+													IDictionary<string, IEnumerable<string>> context, string purpose )
+	{
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
+
+		action.Validate();
 
 		if( effectiveRoles == null ) throw new ArgumentNullException( nameof(effectiveRoles) );
 
-		return _dataStoreProvider.ExecuteAsync(
-			async ( dataSession, ctx ) =>
-			{
-				Permissions effectivePermissions =
-					await ctx.@this.GetEffectivePermissionAsync( ctx.subject, ctx.effectiveRoles, ctx.action,
-																ctx.@object.ToNounQualifier(), ctx.context, ctx.purpose,
-																dataSession )
-							.ConfigureAwait( false );
+		return await ReadAsync(
+					async ( dataSession, ctx ) =>
+					{
+						Permissions effectivePermissions =
+							await ctx.@this.GetEffectivePermissionAsync( ctx.subject, ctx.roles, ctx.action,
+																		ctx.@object, ctx.context, ctx.purpose,
+																		dataSession )
+									.ConfigureAwait( false );
 
-				if( effectivePermissions == Permissions.Denied )
-					return effectivePermissions;
-
-				return ( effectivePermissions & Permissions.Allowed ) == Permissions.Allowed
-							? Permissions.Allowed
-							: Permissions.Denied;
-			},
-			new { @this = this, subject, effectiveRoles, action, @object, context, purpose }
-		);
+						return effectivePermissions == Permissions.Allowed ? Permissions.Allowed : Permissions.Denied;
+					},
+					new { @this = this, subject, roles = effectiveRoles, action, @object, context, purpose }
+				).ConfigureAwait( false );
 	}
 
+	// Validates a purpose and a scope. A scope's fields narrow it from left to right, so an identifier needs a
+	// type and a domain: an object belongs to exactly one domain, and two objects with the same identifier in
+	// two domains are two objects. Every other combination is valid: (domain, type, empty) is a type in the
+	// domain, (domain, empty, empty) the domain, (empty, type, empty) the type in every domain, and (empty,
+	// empty, empty) every domain. A null field means the same as an empty one.
 	private static OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> Validate(
-		string purpose, NounQualifier @object, bool objectRequired, bool objectIdentifierRequired)
+		string purpose, NounQualifier @object )
 	{
 		if( string.IsNullOrWhiteSpace( purpose ) )
 			return new PossibleErrors<ArgumentException, ArgumentNullException>(
-				new ArgumentException( "Value cannot be null or whitespace.", nameof(purpose) )
+				new ArgumentException( ExceptionMessages.VALUE_CANNOT_BE_NULL_OR_WHITESPACE, nameof(purpose) )
 			);
 
 		if( @object is null )
@@ -427,35 +468,51 @@ public class Authorized : IAuthorized
 				new ArgumentNullException( nameof(@object) )
 			);
 
-		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result =
-			@object.Validate(objectRequired, objectIdentifierRequired );
+		if( string.IsNullOrWhiteSpace( @object.Identifier ) )
+			return Unit.Value;
 
-		if( result.Is<PossibleErrors<ArgumentException, ArgumentNullException>>() )
-			return result.Second;
+		if( string.IsNullOrWhiteSpace( @object.Type ) )
+			return new PossibleErrors<ArgumentException, ArgumentNullException>(
+				new ArgumentException( ExceptionMessages.OBJECT_IDENTIFIER_REQUIRES_TYPE, nameof(@object) )
+			);
+
+		if( string.IsNullOrWhiteSpace( @object.Domain ) )
+			return new PossibleErrors<ArgumentException, ArgumentNullException>(
+				new ArgumentException( ExceptionMessages.OBJECT_IDENTIFIER_REQUIRES_DOMAIN, nameof(@object) )
+			);
 
 		return Unit.Value;
 	}
 
+	// Validates a purpose, a scope and a subject; see the overload above for the scope.
 	private static OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> Validate(
-		string purpose, NounQualifier @object, bool objectRequired, bool objectIdentifierRequired, Noun subject)
+		string purpose, NounQualifier @object, Noun subject )
 	{
-		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result =
-			Validate( purpose, @object, objectRequired, objectIdentifierRequired );
+		OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result = Validate( purpose, @object );
 
 		if( !result.Is<Unit>() )
-			return result.Second;
+			return result;
 
 		if( subject is null )
 			return new PossibleErrors<ArgumentException, ArgumentNullException>(
 				new ArgumentNullException( nameof(subject) )
 			);
 
-		result = subject.Validate( nameof(subject) );
+		return subject.Validate( nameof(subject) );
+	}
 
-		if( !result.Is<Unit>() )
-			return result.Second;
+	// Throws the exception a Validate method returned, if it returned one. Every public member calls its
+	// Validate method through this, before it reads or writes anything.
+	private static void ThrowIfInvalid( OneOf<Unit, PossibleErrors<ArgumentException, ArgumentNullException>> result )
+	{
+		if( result.Is<Unit>() )
+			return;
 
-		return Unit.Value;
+		PossibleErrors<ArgumentException, ArgumentNullException> errors = result.Second;
+
+		// An ArgumentNullException is also an ArgumentException, so look at the more specific one first.
+		throw (ArgumentException)errors.Second ?? errors.First ??
+			new ArgumentException( ExceptionMessages.VALUE_CANNOT_BE_NULL_OR_WHITESPACE );
 	}
 
 	public Task<IEnumerable<AccessControlEntry>> GetAccessControlEntriesAsync(
@@ -466,14 +523,14 @@ public class Authorized : IAuthorized
 
 	public async Task<IEnumerable<AccessControlEntry>> GetAccessControlEntriesAsync( string purpose, NounQualifier @object, Noun subject )
 	{
-		Validate( purpose, @object, false, false, subject );
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
 
 		Dictionary<string, IEnumerable<string>> authorizationContext =
 			PopulateAdministratorAuthorizationContext( purpose, @object, subject );
 
 		Noun authorizationSubject = GetCurrentSubject();
 
-		return await _dataStoreProvider.ExecuteAsync(
+		return await ReadAsync(
 					async ( dataSession, ctx ) =>
 					{
 						bool allowed = false;
@@ -545,14 +602,14 @@ public class Authorized : IAuthorized
 
 	public async Task<IDictionary<Noun, IEnumerable<AccessControlEntry>>> GetAccessControlListsAsync( string purpose, NounQualifier @object )
 	{
-		Validate( purpose, @object, false, false );
+		ThrowIfInvalid( Validate( purpose, @object ) );
 
 		Dictionary<string, IEnumerable<string>> authorizationContext =
 			PopulateAdministratorAuthorizationContext( purpose, @object );
 
 		Noun authorizationSubject = GetCurrentSubject();
 
-		return await _dataStoreProvider.ExecuteAsync(
+		return await ReadAsync(
 					async ( dataSession, ctx ) =>
 					{
 						bool allowed = false;
@@ -692,7 +749,7 @@ public class Authorized : IAuthorized
 
 	public async Task SetAccessControlEntriesAsync( string purpose, NounQualifier @object, Noun subject, IEnumerable<AccessControlEntryDefinition> entries )
 	{
-		Validate( purpose, @object, false, false, subject);
+		ThrowIfInvalid( Validate( purpose, @object, subject ) );
 
 		// ReSharper disable once PossibleMultipleEnumeration
 		foreach( AccessControlEntryDefinition entry in entries )
@@ -709,9 +766,12 @@ public class Authorized : IAuthorized
 		await CheckSetAceAuthorizationAsync( purpose, @object, authorizationContext, authorizationSubject )
 			.ConfigureAwait( false );
 
-		await _dataStoreProvider.PerformAsync(
+		await WriteAsync(
 			async ( dataSession, ctx ) =>
 			{
+				// Before reading the entries to replace; see WriteOptions.
+				await dataSession.LockObjectAsync( ctx.@object ).ConfigureAwait( false );
+
 				await SetAccessControlEntries( ctx.purpose, ctx.@object, ctx.subject, ctx.entries, dataSession,
 												ctx.@this._sessionUserIdentityAccessor.GetPrincipalIdentity(),
 												ctx.@this._identifierGenerator )
@@ -732,7 +792,7 @@ public class Authorized : IAuthorized
 
 	public async Task SetAccessControlListsAsync( string purpose, NounQualifier @object, IDictionary<Noun, IEnumerable<AccessControlEntryDefinition>> accessControlLists )
 	{
-		Validate( purpose, @object, false, false );
+		ThrowIfInvalid( Validate( purpose, @object ) );
 
 		foreach( KeyValuePair<Noun,IEnumerable<AccessControlEntryDefinition>> list in accessControlLists )
 		{
@@ -754,9 +814,12 @@ public class Authorized : IAuthorized
 		await CheckSetAceAuthorizationAsync( purpose, @object, authorizationContext, authorizationSubject )
 			.ConfigureAwait( false );
 
-		await _dataStoreProvider.PerformAsync(
+		await WriteAsync(
 			async ( dataSession, ctx ) =>
 			{
+				// One lock for every subject's list, taken before any of them is read; see WriteOptions.
+				await dataSession.LockObjectAsync( ctx.@object ).ConfigureAwait( false );
+
 				foreach( KeyValuePair<Noun, IEnumerable<AccessControlEntryDefinition>> list in
 						ctx.accessControlLists )
 				{
