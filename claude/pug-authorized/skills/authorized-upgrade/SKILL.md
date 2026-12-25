@@ -9,6 +9,13 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 
 The release after 1.1.0 is 2.0.0, and from 2.0.0 every `Pug.Authorized.*` package shares its major and minor version. **To do:** upgrade every `Pug.Authorized.*` package to 2.0.0, including `Pug.Authorized.Models` (from 1.0.0), which has no code changes. Later 2.0.x patches can differ between packages: take the latest of each (`authorized-host`).
 
+## From 2.0.0 to 2.0.1
+
+`Pug.Authorized` 2.0.1 and `Pug.Authorized.WebApi` 2.0.1 fix a regression in 2.0.0, which rejected a blank purpose; the other packages stay at 2.0.0.
+
+- 2.0.0 threw `ArgumentException` (`purpose`) for a null, empty or whitespace purpose. 2.0.1 accepts any purpose again, as 1.1.0 did, and treats a null purpose as `""`.
+- The Web API in 2.0.0 answered `400` to a request without a `purpose` header. 2.0.1 uses the blank purpose for it, and for an empty header. **To do:** check that every client sends the header, unless it means the blank purpose.
+
 ## Two packages were renamed
 
 | Up to 1.1.0 | From 2.0.0 |
