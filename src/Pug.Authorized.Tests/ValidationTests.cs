@@ -96,21 +96,46 @@ public class ValidationTests : IClassFixture<StandardTestContext>
 		await Authorized.GetAccessControlEntriesAsync( Purpose, scope, UserSubject );
 	}
 
+	// A blank purpose is a purpose like any other: entries stored under it answer checks under it, and only
+	// those. A null purpose means the same as an empty one. Each case uses its own domain and type, so that no
+	// entry another case or test stores, at the document or at a broader scope, answers this case's checks.
 	[Theory]
-	[InlineData( null )]
-	[InlineData( "" )]
-	[InlineData( " " )]
-	public async Task MissingPurposeShouldBeRejected( string purpose )
+	[InlineData( null, "" )]
+	[InlineData( "", null )]
+	[InlineData( "", "" )]
+	[InlineData( " ", " " )]
+	public async Task BlankPurposeShouldBeAccepted( string storedPurpose, string checkedPurpose )
 	{
-		NounQualifier document = new () { Domain = "DEFAULT", Type = "DOCUMENT", Identifier = "DOCUMENT1" };
+		NounQualifier document = new ()
+		{
+			Domain = $"D{Guid.NewGuid():N}", Type = $"T{Guid.NewGuid():N}", Identifier = "DOCUMENT1"
+		};
 
-		ArgumentException exception = await Assert.ThrowsAsync<ArgumentException>(
-			() => Authorized.IsAuthorizedAsync( UserSubject, "READ", document, NoContext, purpose ) );
+		await Authorized.SetAccessControlEntriesAsync( storedPurpose, document, UserSubject, ReadAllowed );
 
-		Assert.Equal( "purpose", exception.ParamName );
+		Assert.Equal( Permissions.Allowed,
+					await Authorized.IsAuthorizedAsync( UserSubject, "READ", document, NoContext, checkedPurpose ) );
+		Assert.Equal( "READ",
+					Assert.Single( await Authorized.GetAccessControlEntriesAsync( checkedPurpose, document, UserSubject ) )
+						.Definition.Action );
+		Assert.Single( await Authorized.GetAccessControlListsAsync( checkedPurpose, document ) );
 
-		await Assert.ThrowsAsync<ArgumentException>(
-			() => Authorized.SetAccessControlEntriesAsync( purpose, document, UserSubject, ReadAllowed ) );
+		// The entries belong to the blank purpose only.
+		Assert.Equal( Permissions.Denied,
+					await Authorized.IsAuthorizedAsync( UserSubject, "READ", document, NoContext, Purpose ) );
+		Assert.Equal( Permissions.Denied,
+					await Authorized.IsAuthorizedAsync(
+						UserSubject, "READ", document, NoContext, string.IsNullOrEmpty( checkedPurpose ) ? " " : "" ) );
+
+		await Authorized.SetAccessControlListsAsync(
+			checkedPurpose, document,
+			new Dictionary<Noun, IEnumerable<AccessControlEntryDefinition>>
+			{
+				[UserSubject] = Array.Empty<AccessControlEntryDefinition>()
+			} );
+
+		Assert.Equal( Permissions.Denied,
+					await Authorized.IsAuthorizedAsync( UserSubject, "READ", document, NoContext, storedPurpose ) );
 	}
 
 	[Fact]

@@ -106,7 +106,7 @@ services.AddAuthorizationWebApiHandler();   // the handler needs IAuthorized, wh
 app.MapAuthorizationApis( "/authorizations" );   // throws InvalidOperationException if the handler is not registered
 ```
 
-Every endpoint requires authorization and takes `purpose` as an HTTP header. Each scope has its own routes under the base path:
+Every endpoint requires authorization and takes `purpose` as an HTTP header. A request without the header, or with an empty one, uses the blank purpose: ASP.NET Core drops an empty header, so the two cannot be told apart. Each scope has its own routes under the base path:
 
 | Scope | Path |
 |---|---|

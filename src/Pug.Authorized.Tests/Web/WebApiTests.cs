@@ -67,10 +67,14 @@ public class WebApiTests : IClassFixture<WebApiTestContext>
 		new[] { "object", "typeInDomain", "domain", "typeInEveryDomain", "everyDomain" }
 			.Select( scopeKind => new object[] { scopeKind } );
 
-	private Task<HttpResponseMessage> SendAsync( HttpMethod method, string path, object? body = null )
+	// Sends a request with the given purpose header, or with no purpose header when purpose is null.
+	private Task<HttpResponseMessage> SendAsync( HttpMethod method, string path, object? body = null,
+												string? purpose = Purpose )
 	{
 		HttpRequestMessage request = new ( method, WebApiTestContext.BasePath + path );
-		request.Headers.Add( "purpose", Purpose );
+
+		if( purpose is not null )
+			request.Headers.Add( "purpose", purpose );
 
 		if( body is not null )
 			request.Content = JsonContent.Create( body );
@@ -216,5 +220,37 @@ public class WebApiTests : IClassFixture<WebApiTestContext>
 			HttpMethod.Post, $"{path}/accessControlLists", new[] { new { subject = NewSubject() } } );
 
 		Assert.Equal( HttpStatusCode.BadRequest, response.StatusCode );
+	}
+
+	// A request without a purpose header, or with an empty one, names the blank purpose. ASP.NET Core drops a header
+	// whose value is empty, so both cases reach the handler the same way.
+	[Theory]
+	[InlineData( "" )]
+	[InlineData( null )]
+	public async Task MissingOrEmptyPurposeHeaderShouldAddressTheBlankPurpose( string? purpose )
+	{
+		(string path, NounQualifier scope) = ScopeOf( "object" );
+		Noun subject = NewSubject();
+		string subjectPath = $"{path}/accessControlLists/subjects/{subject.Type}/{subject.Identifier}";
+
+		HttpResponseMessage response = await SendAsync( HttpMethod.Post, subjectPath, Allowed( "READ" ), purpose );
+
+		Assert.Equal( HttpStatusCode.OK, response.StatusCode );
+		Assert.Single( await _context.Standard.Authorized.GetAccessControlEntriesAsync( string.Empty, scope, subject ) );
+		Assert.Empty( await StoredEntriesAsync( scope, subject ) );
+
+		JsonElement entries = await ReadJsonAsync( await SendAsync( HttpMethod.Get, subjectPath, purpose: purpose ) );
+
+		Assert.Equal( "READ",
+					Assert.Single( entries.EnumerateArray() ).GetProperty( "definition" ).GetProperty( "action" )
+						.GetString() );
+
+		JsonElement permission = await ReadJsonAsync(
+									await SendAsync(
+										HttpMethod.Get,
+										$"{path}/effectivePermission?subjectType={subject.Type}&subjectIdentifier={subject.Identifier}&action=READ",
+										purpose: purpose ) );
+
+		Assert.Equal( (int)Permissions.Allowed, permission.GetInt32() );
 	}
 }

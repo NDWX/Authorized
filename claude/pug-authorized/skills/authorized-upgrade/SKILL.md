@@ -9,6 +9,13 @@ What changed in behaviour, and what a host has to do. The current behaviour is d
 
 The release after 1.1.0 is 2.0.0, and from 2.0.0 every `Pug.Authorized.*` package shares its major and minor version. **To do:** upgrade every `Pug.Authorized.*` package to 2.0.0, including `Pug.Authorized.Models` (from 1.0.0), which has no code changes. Later 2.0.x patches can differ between packages: take the latest of each (`authorized-host`).
 
+## From 2.0.0 to 2.0.1
+
+`Pug.Authorized` 2.0.1 and `Pug.Authorized.WebApi` 2.0.1 fix a regression in 2.0.0, which rejected a blank purpose; the other packages stay at 2.0.0.
+
+- 2.0.0 threw `ArgumentException` (`purpose`) for a null, empty or whitespace purpose. 2.0.1 accepts any purpose again, as 1.1.0 did, and treats a null purpose as `""`.
+- The Web API in 2.0.0 answered `400` to a request without a `purpose` header. 2.0.1 uses the blank purpose for it, and for an empty header. **To do:** check that every client sends the header, unless it means the blank purpose.
+
 ## Two packages were renamed
 
 | Up to 1.1.0 | From 2.0.0 |
@@ -28,9 +35,10 @@ The old and new packages hold the same types, so a project must not reference bo
 
 | Now rejected | With |
 |---|---|
-| A null or whitespace purpose | `ArgumentException` (`purpose`) |
 | A scope with an identifier but no domain, or no type | `ArgumentException` |
 | A null subject, or one without a type or an identifier | `ArgumentNullException` / `ArgumentException` |
+
+A purpose is not validated: any string is a purpose, a blank one included, as in 1.1.0. A null purpose now means the same as `""`; 1.1.0 passed it to the data store, which cannot store a null purpose.
 
 **To do:** give every object a domain and a type. Entries a host stored in 1.1.0 at a scope with an identifier but no domain are never consulted by a check and can no longer be read or replaced through `IAuthorized`. Find and delete them in the database: `objectIdentifier <> '' and (domain = '' or objectType = '')`.
 
@@ -76,6 +84,7 @@ The old and new packages hold the same types, so a project must not reference bo
 - The access control list endpoints (`GET` and `POST .../accessControlLists`) used a dictionary keyed by subject, which System.Text.Json cannot read or write, so they always failed. They now use an array of `{ subject, entries }`.
 - `POST .../accessControlLists/subjects/{subjectType}/{subjectIdentifier}` read the subject from the query string, so a request with the subject only in the path got `400`. It now reads it from the path.
 - A refused request now gets `403` and an invalid one `400`; both got `500` before.
+- A request without a `purpose` header, or with an empty one, now uses the blank purpose; it got `400` before. ASP.NET Core drops an empty header, so the two cannot be told apart. **To do:** check that every client sends the header, unless it means the blank purpose.
 - The `WebApiHandler` methods now take the `HttpRequest` and read the scope from its route values, instead of taking `domain`, `objectType` and `objectIdentifier` parameters. **To do:** only a host that calls those methods directly, rather than through `MapAuthorizationApis`, has to change.
 
 ## SQLite store

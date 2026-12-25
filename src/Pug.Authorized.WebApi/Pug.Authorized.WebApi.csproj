@@ -9,7 +9,7 @@
         <Company>Pug Computing</Company>
         <RepositoryType>Git</RepositoryType>
         <RepositoryUrl>https://github.com/NDWX/Authorized.git</RepositoryUrl>
-        <PackagePatchVersion>0</PackagePatchVersion>
+        <PackagePatchVersion>1</PackagePatchVersion>
         <PackageLicenseExpression>Apache-2.0+</PackageLicenseExpression>
         <License>Apache2.0</License>
         <PackageRequireLicenseAcceptance>true</PackageRequireLicenseAcceptance>
