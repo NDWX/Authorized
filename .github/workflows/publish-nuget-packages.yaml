@@ -24,8 +24,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write   # to push the <PackageId>.<PackageVersion> tags after publishing
+      id-token: write   # lets the SonarQube Cloud auth step exchange the job's GitHub OIDC token for a Sonar token
+      packages: read    # setup-dotnet below adds the GitHub Packages source to the NuGet sources
     steps:
-      - uses: actions/checkout@v4
+      - name: Set up JDK 21
+        uses: actions/setup-java@c1e323688fd81a25caa38c78aa6df2d33d3e20d9 # v4.8.0
+        with:
+          java-version: 21
+          distribution: 'zulu' # Alternative distribution options are available.
+
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           fetch-depth: 0  # Shallow clones should be disabled for a better relevancy of analysis
 
@@ -47,6 +55,32 @@ jobs:
       - name: Check that every changed package has a new version
         run: .github/scripts/check-package-versions.sh $PackableProjects
 
+      - name: Cache SonarQube Cloud packages and scanner
+        id: cache-sonar
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar
+          restore-keys: ${{ runner.os }}-sonar
+
+      - name: Install SonarQube Cloud scanner
+        if: steps.cache-sonar.outputs.cache-hit != 'true'
+        run: dotnet tool update dotnet-sonarscanner --tool-path ~/.sonar/cache/scanner
+
+      # Secretless analysis: exchanges the job's GitHub OIDC token for a SonarQube Cloud token scoped to this
+      # repository's project, so no SONAR_TOKEN secret is stored. The token lasts 30 minutes by default, and the
+      # "End Sonar scan" step below still needs it, so the build and tests in between must finish within that time.
+      - name: Authenticate to SonarQube Cloud
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        id: auth
+
+      # The build and test workflow no longer runs on main, so this analysis is main's. A release tag points at the
+      # release's merge commit on main, so the analysis is reported as the main branch rather than as the tag.
+      - name: Begin Sonar scan
+        run: ~/.sonar/cache/scanner/dotnet-sonarscanner begin /k:NDWX_Authorized /o:ndwx /d:sonar.token="${{ steps.auth.outputs.sonar-token }}" /d:sonar.host.url=https://sonarcloud.io /d:sonar.branch.name=main /d:sonar.cs.opencover.reportsPaths=**/coverage.opencover.xml
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
+
       - name: Restore NuGet packages
         run: dotnet restore ${{env.Solution}}
 
@@ -57,7 +91,12 @@ jobs:
         run: dotnet build --nologo --no-restore --configuration ${{env.BuildConfiguration}} ${{env.Solution}}
 
       - name: Run tests
-        run: dotnet test --nologo ${{env.Solution}} --no-build --no-restore --configuration ${{env.BuildConfiguration}} --verbosity normal
+        run: dotnet test --nologo ${{env.Solution}} --no-build --no-restore --configuration ${{env.BuildConfiguration}} --verbosity normal -p:CollectCoverage=true -p:CoverletOutputFormat=opencover
+
+      - name: End Sonar scan
+        run: ~/.sonar/cache/scanner/dotnet-sonarscanner end /d:sonar.token="${{ steps.auth.outputs.sonar-token }}"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}  # Needed to get PR information, if any
 
       - name: Create packages base folder
         run: mkdir packages
