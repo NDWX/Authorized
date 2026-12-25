@@ -74,8 +74,8 @@ jobs:
         uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
         id: auth
 
-      # The build and test workflow no longer runs on main, so this analysis is main's. A release tag points at the
-      # release's merge commit on main, so the analysis is reported as the main branch rather than as the tag.
+      # A release tag points at the release's merge commit on main, so the analysis is reported as the main branch
+      # rather than as a branch named after the tag.
       - name: Begin Sonar scan
         run: ~/.sonar/cache/scanner/dotnet-sonarscanner begin /k:NDWX_Authorized /o:ndwx /d:sonar.token="${{ steps.auth.outputs.sonar-token }}" /d:sonar.host.url=https://sonarcloud.io /d:sonar.branch.name=main /d:sonar.cs.opencover.reportsPaths=**/coverage.opencover.xml
         env:
